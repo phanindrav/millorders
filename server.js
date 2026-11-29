@@ -447,12 +447,9 @@ app.get("/api/ricesummary", (req, res) => {
               ROUND(SUM(oi.Bags * oi.Kgs) / 100.0, 2) AS Quintals
             FROM Orders o
             LEFT JOIN OrderItem oi ON o.OrderId = oi.OrderId
-            LEFT JOIN Shop s ON s.ShopId = o.ShopId
             LEFT JOIN Item i ON i.ItemId = oi.ItemId
-            LEFT JOIN Status st ON st.StatusId = oi.StatusId
             LEFT JOIN Rice r ON r.RiceId = i.RiceId
-            LEFT JOIN Brand b ON b.BrandId = i.BrandId
-            WHERE st.StatusId IN (1,2) AND o.DeliveryDate IS NULL 
+            WHERE oi.deliveryId IS NULL
             GROUP BY i.RiceId
             ORDER BY r.Odr
     `;
