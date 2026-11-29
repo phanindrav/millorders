@@ -1364,49 +1364,6 @@ app.delete("/api/orders/:id", authenticateToken, (req, res) => {
   });
 });
 
-// Update DeliveryDate of an order by ID
-app.put("/api/orders/:id/delivery", authenticateToken, (req, res) => {
-  const orderId = req.params.id;
-  const { DeliveryDate } = req.body; // get DeliveryDate from request body
-
-  if (!DeliveryDate) {
-    return res.status(400).json({ error: "DeliveryDate is required" });
-  }
-
-  const sql = "UPDATE Orders SET DeliveryDate = ? WHERE OrderId = ?";
-  db.run(sql, [DeliveryDate, orderId], function (err) {
-    if (err) {
-      console.error("Error updating DeliveryDate:", err);
-      return res.status(500).json({ error: "Failed to update DeliveryDate" });
-    }
-
-    if (this.changes === 0) {
-      // Nothing updated → Order not found
-      return res.status(404).json({ error: "Order not found" });
-    }
-
-    res.json({ message: "DeliveryDate updated successfully" });
-  });
-});
-
-// Clear DeliveryDate so an order returns to the undelivered list
-app.delete("/api/orders/:id/delivery", authenticateToken, (req, res) => {
-  const orderId = req.params.id;
-
-  db.run("UPDATE Orders SET DeliveryDate = NULL WHERE OrderId = ?", [orderId], function (err) {
-    if (err) {
-      console.error("Error clearing DeliveryDate:", err);
-      return res.status(500).json({ error: "Failed to clear DeliveryDate" });
-    }
-
-    if (this.changes === 0) {
-      return res.status(404).json({ error: "Order not found" });
-    }
-
-    res.json({ message: "DeliveryDate cleared successfully" });
-  });
-});
-
 app.get("/api/agents/:agentId/shops", authenticateToken, (req, res) => {
   const { agentId } = req.params;
   db.all(

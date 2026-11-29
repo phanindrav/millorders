@@ -6,11 +6,6 @@ import {
   Card,
   CardContent,
   CircularProgress,
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   IconButton,
   Paper,
   Stack,
@@ -26,8 +21,6 @@ import {
 } from '@mui/material';
 import ChevronLeftRoundedIcon from '@mui/icons-material/ChevronLeftRounded';
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
-import EditCalendarRoundedIcon from '@mui/icons-material/EditCalendarRounded';
-import EventBusyRoundedIcon from '@mui/icons-material/EventBusyRounded';
 
 function getTodayString() {
   return new Date().toISOString().split('T')[0];
@@ -52,63 +45,14 @@ function DeliveredOrdersPanel() {
   const [searchText, setSearchText] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const [editOrder, setEditOrder] = useState(null);
-  const [editDate, setEditDate] = useState('');
-  const [actionError, setActionError] = useState('');
 
   const getAuthHeaders = () => {
     const token = localStorage.getItem('jwtToken');
     return token ? { Authorization: `Bearer ${token}` } : {};
   };
 
-  const openEditDialog = (order) => {
-    setEditOrder(order);
-    setEditDate(selectedDate);
-    setActionError('');
-    setEditDialogOpen(true);
-  };
-
-  const handleUpdateDeliveryDate = async () => {
-    if (!editOrder?.OrderId || !editDate) return;
-
-    try {
-      const response = await fetch(`${apiBase}/api/orders/${editOrder.OrderId}/delivery`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-        body: JSON.stringify({ DeliveryDate: editDate }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Unable to update delivery date.');
-      setEditDialogOpen(false);
-      setSelectedDate(editDate);
-    } catch (updateError) {
-      setActionError(updateError.message || 'Unable to update delivery date.');
-    }
-  };
-
-  const handleClearDeliveryDate = async (order) => {
-    if (!window.confirm(`Mark order #${order.OrderId} as not delivered?`)) return;
-
-    try {
-      const response = await fetch(`${apiBase}/api/orders/${order.OrderId}/delivery`, {
-        method: 'DELETE',
-        headers: getAuthHeaders(),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Unable to clear delivery date.');
-      setOrders((currentOrders) => currentOrders.filter((row) => String(row.OrderId) !== String(order.OrderId)));
-    } catch (clearError) {
-      setError(clearError.message || 'Unable to clear delivery date.');
-    }
-  };
-
   const changeSelectedDate = (days) => {
     setSelectedDate((currentDate) => shiftDate(currentDate, days));
-  };
-
-  const changeEditDate = (days) => {
-    setEditDate((currentDate) => shiftDate(currentDate, days));
   };
 
   useEffect(() => {
@@ -338,13 +282,12 @@ function DeliveredOrdersPanel() {
                     <TableCell align="right">Qtls</TableCell>
                     <TableCell align="right">Rate</TableCell>
                     <TableCell align="right">Amount</TableCell>
-                    <TableCell align="center">Actions</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {filteredOrders.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={9} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                      <TableCell colSpan={8} align="center" sx={{ py: 4, color: 'text.secondary' }}>
                         {orders.length === 0 ? 'No delivered orders found for this date.' : 'No orders match the search.'}
                       </TableCell>
                     </TableRow>
@@ -367,22 +310,6 @@ function DeliveredOrdersPanel() {
                       <TableCell align="right">{formatNumber(row.Quintals)}</TableCell>
                       <TableCell align="right">{formatNumber(row.Rate)}</TableCell>
                       <TableCell align="right">{formatNumber(row.Amount)}</TableCell>
-                      {row.showOrder ? (
-                        <TableCell rowSpan={row.orderRowSpan} align="center" sx={{ verticalAlign: 'top' }}>
-                          <Stack direction="row" spacing={0.5} justifyContent="center">
-                            <Tooltip title="Change delivery date">
-                              <IconButton size="small" color="primary" onClick={() => openEditDialog(row)} aria-label={`Change delivery date for order ${row.OrderId}`}>
-                                <EditCalendarRoundedIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
-                            <Tooltip title="Mark as not delivered">
-                              <IconButton size="small" color="error" onClick={() => handleClearDeliveryDate(row)} aria-label={`Mark order ${row.OrderId} as not delivered`}>
-                                <EventBusyRoundedIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
-                          </Stack>
-                        </TableCell>
-                      ) : null}
                     </TableRow>
                   ))}
                   {filteredOrders.length > 0 ? (
@@ -393,7 +320,6 @@ function DeliveredOrdersPanel() {
                       <TableCell align="right" sx={{ fontWeight: 700 }}>{formatNumber(totals.quintals)}</TableCell>
                       <TableCell />
                       <TableCell align="right" sx={{ fontWeight: 700 }}>{formatNumber(totals.amount)}</TableCell>
-                      <TableCell />
                     </TableRow>
                   ) : null}
                 </TableBody>
@@ -460,36 +386,6 @@ function DeliveredOrdersPanel() {
         </CardContent>
       </Card>
 
-      <Dialog open={editDialogOpen} onClose={() => setEditDialogOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle>Change delivery date</DialogTitle>
-        <DialogContent>
-          {actionError ? <Alert severity="error" sx={{ mb: 2 }}>{actionError}</Alert> : null}
-          <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mt: 1 }}>
-            <Tooltip title="Previous day">
-              <IconButton onClick={() => changeEditDate(-1)} aria-label="Previous day">
-                <ChevronLeftRoundedIcon />
-              </IconButton>
-            </Tooltip>
-            <TextField
-              label="Delivery date"
-              type="date"
-              fullWidth
-              value={editDate}
-              onChange={(event) => setEditDate(event.target.value)}
-              InputLabelProps={{ shrink: true }}
-            />
-            <Tooltip title="Next day">
-              <IconButton onClick={() => changeEditDate(1)} aria-label="Next day">
-                <ChevronRightRoundedIcon />
-              </IconButton>
-            </Tooltip>
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setEditDialogOpen(false)}>Cancel</Button>
-          <Button variant="contained" onClick={handleUpdateDeliveryDate} disabled={!editDate}>Save</Button>
-        </DialogActions>
-      </Dialog>
     </Box>
   );
 }
