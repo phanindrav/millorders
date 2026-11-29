@@ -1253,7 +1253,19 @@ app.get("/api/orders/:agentId", authenticateToken, (req, res) => {
     LEFT JOIN Rice r ON r.RiceId = i.RiceId
     LEFT JOIN Brand b ON i.BrandId = b.BrandId
     LEFT JOIN Status st ON st.StatusId = oi.StatusId
-      WHERE o.DeliveryDate IS NULL
+      WHERE oi.DeliveryId is Null AND (
+        NOT EXISTS (
+          SELECT 1
+          FROM OrderItem existingItem
+          WHERE existingItem.OrderId = o.OrderId
+        )
+        OR EXISTS (
+          SELECT 1
+          FROM OrderItem pendingItem
+          WHERE pendingItem.OrderId = o.OrderId
+            AND pendingItem.DeliveryId IS NULL
+        )
+      )
       ${isAllAgents ? "" : "AND sh.AgentId = ?"}
     GROUP BY o.OrderId
     ORDER BY o.OrderId DESC;
