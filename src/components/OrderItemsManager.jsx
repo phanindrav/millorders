@@ -7,13 +7,18 @@ import {
   Button,
   Chip,
   Checkbox,
+  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControl,
   Grid,
   IconButton,
+  InputLabel,
+  MenuItem,
   Paper,
+  Select,
   Snackbar,
   Stack,
   Table,
@@ -22,6 +27,8 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  Tab,
+  Tabs,
   TextField,
   Tooltip,
   Typography,
@@ -50,6 +57,11 @@ const filterCatalogOptions = (options, { inputValue }) => {
   });
 };
 
+function getTodayDate() {
+  const today = new Date();
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+}
+
 function OrderItemsManager({ order, open, onClose, onRefresh }) {
   const [items, setItems] = useState([]);
   const [catalog, setCatalog] = useState([]);
@@ -67,6 +79,13 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
   const [splitSaving, setSplitSaving] = useState(false);
   const [selectedItemIds, setSelectedItemIds] = useState([]);
   const [movingItems, setMovingItems] = useState(false);
+  const [activeTab, setActiveTab] = useState(0);
+  const [deliveryDate, setDeliveryDate] = useState(getTodayDate);
+  const [deliveries, setDeliveries] = useState([]);
+  const [selectedDeliveryId, setSelectedDeliveryId] = useState('');
+  const [selectedDeliveryItemIds, setSelectedDeliveryItemIds] = useState([]);
+  const [loadingDeliveries, setLoadingDeliveries] = useState(false);
+  const [savingDeliveryItems, setSavingDeliveryItems] = useState(false);
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
   const [loading, setLoading] = useState(false);
   const itemInputRef = useRef(null);
@@ -110,9 +129,10 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
     if (!order?.OrderId) return;
     setLoading(true);
     try {
-      const response = await fetch(`${apiBase}/api/OrderItem`, { headers: getAuthHeaders() });
+      const response = await fetch(`${apiBase}/api/orders/${order.OrderId}/items`, { headers: getAuthHeaders() });
       const data = await response.json();
-      const orderItems = (Array.isArray(data) ? data : []).filter((item) => String(item.OrderId) === String(order.OrderId));
+      if (!response.ok) throw new Error(data.error || 'Unable to load order items.');
+      const orderItems = Array.isArray(data) ? data : [];
       setItems(orderItems);
       setSelectedItemIds((selectedIds) => selectedIds.filter((id) =>
         orderItems.some((item) => String(item.OrderItemId) === String(id))
@@ -130,8 +150,62 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
       loadCatalog();
       loadStatuses();
       loadItems();
+      setActiveTab(0);
     }
   }, [open, order?.OrderId]);
+
+  useEffect(() => {
+    if (!open || activeTab !== 1 || !deliveryDate) return undefined;
+    let cancelled = false;
+
+    const loadDeliveries = async () => {
+      setLoadingDeliveries(true);
+      try {
+        const response = await fetch(
+          `${apiBase}/api/deliveries?date=${encodeURIComponent(deliveryDate)}`,
+          { headers: getAuthHeaders() }
+        );
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Unable to load vehicles.');
+        if (cancelled) return;
+
+        const availableDeliveries = Array.isArray(data) ? data : [];
+        setDeliveries(availableDeliveries);
+        setSelectedDeliveryId((currentId) =>
+          availableDeliveries.some((delivery) => String(delivery.Id) === String(currentId))
+            ? currentId
+            : ''
+        );
+      } catch (error) {
+        if (!cancelled) {
+          setDeliveries([]);
+          setSelectedDeliveryId('');
+          setSnackbar({ open: true, message: error.message || 'Unable to load vehicles.', severity: 'error' });
+        }
+      } finally {
+        if (!cancelled) setLoadingDeliveries(false);
+      }
+    };
+
+    loadDeliveries();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, activeTab, deliveryDate]);
+
+  useEffect(() => {
+    if (!selectedDeliveryId) {
+      setSelectedDeliveryItemIds([]);
+      return;
+    }
+
+    setSelectedDeliveryItemIds(items
+      .filter((item) =>
+        String(item.DeliveryId || '') === String(selectedDeliveryId) &&
+        Number(item.DeliveryStatus) !== 3
+      )
+      .map((item) => item.OrderItemId));
+  }, [items, selectedDeliveryId]);
 
   useEffect(() => {
     if (open && itemInputRef.current) {
@@ -157,6 +231,9 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
+  const selectedDelivery = deliveries.find((delivery) => String(delivery.Id) === String(selectedDeliveryId));
+  const selectedDeliveryIsComplete = Number(selectedDelivery?.Status) === 3;
+  const assignableDeliveryItems = items.filter((item) => Number(item.DeliveryStatus) !== 3);
 
   const resetForm = () => {
     setSelectedItem(null);
@@ -294,6 +371,66 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
     );
   };
 
+  const toggleDeliveryItemSelection = (itemId) => {
+    const item = items.find((currentItem) => String(currentItem.OrderItemId) === String(itemId));
+    if (Number(item?.DeliveryStatus) === 3 || selectedDeliveryIsComplete) return;
+
+    setSelectedDeliveryItemIds((selectedIds) =>
+      selectedIds.some((id) => String(id) === String(itemId))
+        ? selectedIds.filter((id) => String(id) !== String(itemId))
+        : [...selectedIds, itemId]
+    );
+  };
+
+  const handleSaveDeliveryItems = async () => {
+    if (!order?.OrderId || !selectedDeliveryId) return;
+    if (selectedDeliveryIsComplete) {
+      setSnackbar({ open: true, message: 'Items cannot be assigned to a delivered vehicle.', severity: 'warning' });
+      return;
+    }
+
+    setSavingDeliveryItems(true);
+    try {
+      const response = await fetch(`${apiBase}/api/orders/${order.OrderId}/items/delivery`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({
+          DeliveryId: Number(selectedDeliveryId),
+          OrderItemIds: selectedDeliveryItemIds.map(Number),
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to update delivery items.');
+
+      const selectedIds = new Set(selectedDeliveryItemIds.map(String));
+      setItems((currentItems) => currentItems.map((item) => {
+        if (Number(item.DeliveryStatus) === 3) return item;
+        if (selectedIds.has(String(item.OrderItemId))) {
+          return {
+            ...item,
+            DeliveryId: selectedDelivery.Id,
+            DeliveryDate: selectedDelivery.DeliveryDate,
+            VehicleNumber: selectedDelivery.VehicleNumber,
+            DeliveryStatus: selectedDelivery.Status,
+          };
+        }
+        if (String(item.DeliveryId || '') === String(selectedDeliveryId)) {
+          return { ...item, DeliveryId: null, DeliveryDate: null, VehicleNumber: null, DeliveryStatus: null };
+        }
+        return item;
+      }));
+      setSnackbar({
+        open: true,
+        message: `${data.updated} item${data.updated === 1 ? '' : 's'} assigned to ${deliveries.find((delivery) => String(delivery.Id) === String(selectedDeliveryId))?.VehicleNumber || 'vehicle'}.`,
+        severity: 'success',
+      });
+    } catch (error) {
+      setSnackbar({ open: true, message: error.message || 'Unable to update delivery items.', severity: 'error' });
+    } finally {
+      setSavingDeliveryItems(false);
+    }
+  };
+
   const handleSelectAllItems = (event) => {
     setSelectedItemIds(event.target.checked ? items.map((item) => item.OrderItemId) : []);
   };
@@ -348,6 +485,12 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
           </Stack>
         </DialogTitle>
         <DialogContent dividers>
+          <Tabs value={activeTab} onChange={(_, value) => setActiveTab(value)} sx={{ mb: 2 }}>
+            <Tab label="Manage items" />
+            <Tab label="Assign delivery" />
+          </Tabs>
+          {activeTab === 0 && (
+            <>
           <Box component="form" onSubmit={handleSubmit} sx={{ mb: 3 }}>
             <Grid container spacing={2}>
               <Grid item xs={12} md={6}>
@@ -546,6 +689,143 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
                 </TableBody>
               </Table>
             </TableContainer>
+          )}
+            </>
+          )}
+          {activeTab === 1 && (
+            <Stack spacing={2}>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <TextField
+                  label="Delivery date"
+                  type="date"
+                  value={deliveryDate}
+                  onChange={(event) => {
+                    const nextDate = event.target.value;
+                    if (nextDate !== deliveryDate) {
+                      setDeliveryDate(nextDate);
+                      setSelectedDeliveryId('');
+                      setDeliveries([]);
+                    }
+                  }}
+                  InputLabelProps={{ shrink: true }}
+                  required
+                  fullWidth
+                />
+                <FormControl fullWidth disabled={!deliveryDate || loadingDeliveries}>
+                  <InputLabel id="order-delivery-vehicle-label">Vehicle</InputLabel>
+                  <Select
+                    labelId="order-delivery-vehicle-label"
+                    label="Vehicle"
+                    value={selectedDeliveryId}
+                    onChange={(event) => setSelectedDeliveryId(event.target.value)}
+                  >
+                    {deliveries.map((delivery) => (
+                      <MenuItem key={delivery.Id} value={String(delivery.Id)}>
+                        {delivery.VehicleNumber} - {delivery.Status === 1 ? 'Loading' : delivery.Status === 2 ? 'Transport' : 'Delivered'}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              </Stack>
+
+              {loadingDeliveries && (
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <CircularProgress size={18} />
+                  <Typography variant="body2" color="text.secondary">Loading vehicles…</Typography>
+                </Stack>
+              )}
+              {!loadingDeliveries && deliveryDate && deliveries.length === 0 && (
+                <Alert severity="info">No vehicles are registered for this date.</Alert>
+              )}
+              {items && (
+                <>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+                    <Box>
+                      <Typography variant="h6" fontWeight={700}>Current items</Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {selectedDeliveryId
+                          ? `Select items to assign to ${selectedDelivery?.VehicleNumber}.`
+                          : 'Items remain visible with their current delivery details.'}
+                      </Typography>
+                    </Box>
+                    <Button
+                      variant="contained"
+                      onClick={handleSaveDeliveryItems}
+                      disabled={!selectedDeliveryId || selectedDeliveryIsComplete || savingDeliveryItems || loading || !items.length}
+                    >
+                      {savingDeliveryItems ? 'Saving…' : `Save selection (${selectedDeliveryItemIds.length})`}
+                    </Button>
+                  </Stack>
+                  {selectedDeliveryIsComplete && (
+                    <Alert severity="info" sx={{ mb: 2 }}>This vehicle is delivered. Its item assignments cannot be changed.</Alert>
+                  )}
+                  {items.length === 0 ? (
+                    <Paper variant="outlined" sx={{ p: 2, textAlign: 'center', color: 'text.secondary' }}>
+                      No items have been added to this order yet.
+                    </Paper>
+                  ) : (
+                    <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: 420 }}>
+                      <Table size="small" stickyHeader sx={{ minWidth: 920 }}>
+                        <TableHead>
+                          <TableRow>
+                            <TableCell padding="checkbox">
+                              <Checkbox
+                                checked={assignableDeliveryItems.length > 0 && selectedDeliveryItemIds.length === assignableDeliveryItems.length}
+                                indeterminate={selectedDeliveryItemIds.length > 0 && selectedDeliveryItemIds.length < assignableDeliveryItems.length}
+                                disabled={!selectedDeliveryId || selectedDeliveryIsComplete}
+                                onChange={(event) => setSelectedDeliveryItemIds(
+                                  event.target.checked ? assignableDeliveryItems.map((item) => item.OrderItemId) : []
+                                )}
+                                inputProps={{ 'aria-label': 'Select all assignable order items' }}
+                              />
+                            </TableCell>
+                            <TableCell>Item</TableCell>
+                            <TableCell align="right">Bags</TableCell>
+                            <TableCell align="right">Kgs</TableCell>
+                            <TableCell align="right">Rate</TableCell>
+                            <TableCell>Vehicle</TableCell>
+                            <TableCell>Delivery date</TableCell>
+                            <TableCell>Delivery status</TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {items.map((item) => {
+                            const isSelected = selectedDeliveryItemIds.some((id) => String(id) === String(item.OrderItemId));
+                            const isDelivered = Number(item.DeliveryStatus) === 3;
+                            const deliveryStatus = {
+                              1: 'Loading',
+                              2: 'Transport',
+                              3: 'Delivered',
+                            }[Number(item.DeliveryStatus)] || 'Unassigned';
+                            return (
+                              <TableRow key={item.OrderItemId} hover selected={isSelected}>
+                                <TableCell padding="checkbox">
+                                  {!isDelivered && (
+                                    <Checkbox
+                                      checked={isSelected}
+                                      disabled={!selectedDeliveryId || selectedDeliveryIsComplete || savingDeliveryItems}
+                                      onChange={() => toggleDeliveryItemSelection(item.OrderItemId)}
+                                      inputProps={{ 'aria-label': `Assign ${itemLookup[item.ItemId] || `item ${item.OrderItemId}`} to selected vehicle` }}
+                                    />
+                                  )}
+                                </TableCell>
+                                <TableCell>{itemLookup[item.ItemId] || `Item #${item.ItemId}`}</TableCell>
+                                <TableCell align="right">{item.Bags}</TableCell>
+                                <TableCell align="right">{item.Kgs}</TableCell>
+                                <TableCell align="right">{item.Rate}</TableCell>
+                                <TableCell>{item.VehicleNumber || '—'}</TableCell>
+                                <TableCell>{item.DeliveryDate || '—'}</TableCell>
+                                <TableCell>{deliveryStatus}</TableCell>
+                              </TableRow>
+                            );
+                          })}
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
+                  )}
+                </>
+              )}
+            </Stack>
           )}
         </DialogContent>
         <DialogActions>
