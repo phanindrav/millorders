@@ -36,6 +36,11 @@ let db = new sqlite3.Database(DBSOURCE, (err) => {
             }
           );
         }
+        if (columns.some((column) => column.name === "DeliveryDate")) {
+          db.run("ALTER TABLE OrderItem DROP COLUMN DeliveryDate", (migrationError) => {
+            if (migrationError) console.error("Error removing OrderItem.DeliveryDate", migrationError.message);
+          });
+        }
       });
       //else console.log("Tables created/verified.");
     });
