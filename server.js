@@ -1068,10 +1068,37 @@ app.delete("/api/deliveries/:id", authenticateToken, (req, res) => {
     return res.status(400).json({ error: "A valid delivery Id is required" });
   }
 
-  db.run("DELETE FROM Delivery WHERE Id = ?", [id], function (err) {
-    if (err) return res.status(500).json({ error: err.message });
-    if (!this.changes) return res.status(404).json({ error: "Delivery not found" });
-    res.json({ deleted: this.changes });
+  const rollback = (status, message) => {
+    db.run("ROLLBACK", (rollbackError) => {
+      if (rollbackError) console.error("Error rolling back delivery deletion:", rollbackError.message);
+      res.status(status).json({ error: message });
+    });
+  };
+
+  db.serialize(() => {
+    db.run("BEGIN IMMEDIATE", (beginError) => {
+      if (beginError) return res.status(500).json({ error: "Unable to begin delivery deletion" });
+
+      db.get("SELECT Id FROM Delivery WHERE Id = ?", [id], (lookupError, delivery) => {
+        if (lookupError) return rollback(500, "Unable to load delivery");
+        if (!delivery) return rollback(404, "Delivery not found");
+
+        db.run("UPDATE OrderItem SET DeliveryId = NULL WHERE DeliveryId = ?", [id], (updateError) => {
+          if (updateError) return rollback(500, "Unable to clear delivery item assignments");
+
+          db.run("DELETE FROM Delivery WHERE Id = ?", [id], function (deleteError) {
+            if (deleteError) return rollback(500, "Unable to delete delivery");
+            if (!this.changes) return rollback(404, "Delivery not found");
+            const deleted = this.changes;
+
+            db.run("COMMIT", (commitError) => {
+              if (commitError) return rollback(500, "Unable to save delivery deletion");
+              res.json({ deleted });
+            });
+          });
+        });
+      });
+    });
   });
 });
 
@@ -1119,38 +1146,31 @@ app.put("/api/orders/:orderId/items/delivery", authenticateToken, (req, res) => 
           }
 
           const assignItems = () => {
-            const clearSql = itemIds.length
-              ? `UPDATE OrderItem SET DeliveryId = NULL WHERE OrderId = ? AND DeliveryId = ? AND OrderItemId NOT IN (${itemIds.map(() => "?").join(",")}) AND DeliveryId IN (SELECT Id FROM Delivery WHERE Status != 3)`
-              : "UPDATE OrderItem SET DeliveryId = NULL WHERE OrderId = ? AND DeliveryId = ? AND DeliveryId IN (SELECT Id FROM Delivery WHERE Status != 3)";
-            db.run(clearSql, [orderId, deliveryId, ...itemIds], (clearError) => {
-              if (clearError) return rollback(500, "Unable to clear removed delivery assignments");
+            const finish = () => {
+              db.run("COMMIT", (commitError) => {
+                if (commitError) return rollback(500, "Unable to save delivery assignments");
+                res.json({ updated: itemIds.length });
+              });
+            };
 
-              const finish = () => {
-                db.run("COMMIT", (commitError) => {
-                  if (commitError) return rollback(500, "Unable to save delivery assignments");
-                  res.json({ updated: itemIds.length });
-                });
-              };
+            if (!itemIds.length) return finish();
 
-              if (!itemIds.length) return finish();
-
-              const placeholders = itemIds.map(() => "?").join(",");
-              db.run(
-                `UPDATE OrderItem SET DeliveryId = ? WHERE OrderId = ? AND OrderItemId IN (${placeholders})`,
-                [deliveryId, orderId, ...itemIds],
-                (assignError) => {
-                  if (assignError) return rollback(500, "Unable to assign selected order items");
-                  finish();
-                }
-              );
-            });
+            const placeholders = itemIds.map(() => "?").join(",");
+            db.run(
+              `UPDATE OrderItem SET DeliveryId = ? WHERE OrderId = ? AND OrderItemId IN (${placeholders})`,
+              [deliveryId, orderId, ...itemIds],
+              (assignError) => {
+                if (assignError) return rollback(500, "Unable to assign selected order items");
+                finish();
+              }
+            );
           };
 
           if (!itemIds.length) return assignItems();
 
           const placeholders = itemIds.map(() => "?").join(",");
           db.all(
-            `SELECT oi.OrderItemId, d.Status AS DeliveryStatus
+            `SELECT oi.OrderItemId, oi.DeliveryId, d.Status AS DeliveryStatus
              FROM OrderItem oi
              LEFT JOIN Delivery d ON d.Id = oi.DeliveryId
              WHERE oi.OrderId = ? AND oi.OrderItemId IN (${placeholders})`,
@@ -1160,8 +1180,8 @@ app.put("/api/orders/:orderId/items/delivery", authenticateToken, (req, res) => 
               if (rows.length !== itemIds.length) {
                 return rollback(400, "One or more selected items do not belong to this order");
               }
-              if (rows.some((row) => Number(row.DeliveryStatus) === 3)) {
-                return rollback(409, "Delivered items cannot be reassigned");
+              if (rows.some((row) => row.DeliveryId || Number(row.DeliveryStatus) === 3)) {
+                return rollback(409, "Items already assigned to a delivery cannot be reassigned");
               }
               assignItems();
             }

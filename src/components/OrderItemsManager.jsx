@@ -135,7 +135,9 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
       const orderItems = Array.isArray(data) ? data : [];
       setItems(orderItems);
       setSelectedItemIds((selectedIds) => selectedIds.filter((id) =>
-        orderItems.some((item) => String(item.OrderItemId) === String(id))
+        orderItems.some((item) =>
+          String(item.OrderItemId) === String(id) && !item.DeliveryId
+        )
       ));
     } catch (error) {
       console.error('Unable to load order items', error);
@@ -194,18 +196,8 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
   }, [open, activeTab, deliveryDate]);
 
   useEffect(() => {
-    if (!selectedDeliveryId) {
-      setSelectedDeliveryItemIds([]);
-      return;
-    }
-
-    setSelectedDeliveryItemIds(items
-      .filter((item) =>
-        String(item.DeliveryId || '') === String(selectedDeliveryId) &&
-        Number(item.DeliveryStatus) !== 3
-      )
-      .map((item) => item.OrderItemId));
-  }, [items, selectedDeliveryId]);
+    setSelectedDeliveryItemIds([]);
+  }, [order?.OrderId, selectedDeliveryId]);
 
   useEffect(() => {
     if (open && itemInputRef.current) {
@@ -225,15 +217,17 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
   const formatQuintals = (value) => Number(value || 0).toFixed(2);
   const getItemQuintals = (item) => Number(item.Bags || 0) * Number(item.Kgs || 0) / 100;
   const getItemTotal = (item) => getItemQuintals(item) * Number(item.Rate || 0);
-  const totalQuintals = items.reduce((total, item) => total + getItemQuintals(item), 0);
-  const totalAmount = items.reduce((total, item) => total + getItemTotal(item), 0);
+  const manageableItems = items.filter((item) => !item.DeliveryId);
+  const totalQuintals = manageableItems.reduce((total, item) => total + getItemQuintals(item), 0);
+  const totalAmount = manageableItems.reduce((total, item) => total + getItemTotal(item), 0);
   const formatAmount = (value) => Number(value || 0).toLocaleString('en-IN', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
   const selectedDelivery = deliveries.find((delivery) => String(delivery.Id) === String(selectedDeliveryId));
   const selectedDeliveryIsComplete = Number(selectedDelivery?.Status) === 3;
-  const assignableDeliveryItems = items.filter((item) => Number(item.DeliveryStatus) !== 3);
+  const toBeDeliveredItems = items.filter((item) => !item.DeliveryId && Number(item.DeliveryStatus) !== 3);
+  const deliveryAssignedItems = items.filter((item) => Boolean(item.DeliveryId) || Number(item.DeliveryStatus) === 3);
 
   const resetForm = () => {
     setSelectedItem(null);
@@ -373,7 +367,7 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
 
   const toggleDeliveryItemSelection = (itemId) => {
     const item = items.find((currentItem) => String(currentItem.OrderItemId) === String(itemId));
-    if (Number(item?.DeliveryStatus) === 3 || selectedDeliveryIsComplete) return;
+    if (item?.DeliveryId || Number(item?.DeliveryStatus) === 3 || selectedDeliveryIsComplete) return;
 
     setSelectedDeliveryItemIds((selectedIds) =>
       selectedIds.some((id) => String(id) === String(itemId))
@@ -404,7 +398,6 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
 
       const selectedIds = new Set(selectedDeliveryItemIds.map(String));
       setItems((currentItems) => currentItems.map((item) => {
-        if (Number(item.DeliveryStatus) === 3) return item;
         if (selectedIds.has(String(item.OrderItemId))) {
           return {
             ...item,
@@ -414,11 +407,9 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
             DeliveryStatus: selectedDelivery.Status,
           };
         }
-        if (String(item.DeliveryId || '') === String(selectedDeliveryId)) {
-          return { ...item, DeliveryId: null, DeliveryDate: null, VehicleNumber: null, DeliveryStatus: null };
-        }
         return item;
       }));
+      setSelectedDeliveryItemIds([]);
       setSnackbar({
         open: true,
         message: `${data.updated} item${data.updated === 1 ? '' : 's'} assigned to ${deliveries.find((delivery) => String(delivery.Id) === String(selectedDeliveryId))?.VehicleNumber || 'vehicle'}.`,
@@ -432,7 +423,7 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
   };
 
   const handleSelectAllItems = (event) => {
-    setSelectedItemIds(event.target.checked ? items.map((item) => item.OrderItemId) : []);
+    setSelectedItemIds(event.target.checked ? manageableItems.map((item) => item.OrderItemId) : []);
   };
 
   const handleMoveSelectedItems = async () => {
@@ -583,9 +574,9 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
 
           {loading ? (
             <Typography color="text.secondary">Loading items…</Typography>
-          ) : items.length === 0 ? (
+          ) : manageableItems.length === 0 ? (
             <Paper variant="outlined" sx={{ p: 1, textAlign: 'center', color: 'text.secondary' }}>
-              No items have been added to this order yet.
+              {items.length > 0 ? 'All items in this order have been delivered.' : 'No items have been added to this order yet.'}
             </Paper>
           ) : (
             <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: 360 }}>
@@ -604,8 +595,8 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
                   <TableRow>
                     <TableCell padding="checkbox">
                       <Checkbox
-                        checked={items.length > 0 && selectedItemIds.length === items.length}
-                        indeterminate={selectedItemIds.length > 0 && selectedItemIds.length < items.length}
+                        checked={manageableItems.length > 0 && selectedItemIds.length === manageableItems.length}
+                        indeterminate={selectedItemIds.length > 0 && selectedItemIds.length < manageableItems.length}
                         onChange={handleSelectAllItems}
                         inputProps={{ 'aria-label': 'Select all order items' }}
                       />
@@ -620,7 +611,7 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {items.map((item) => (
+                  {manageableItems.map((item) => (
                     <TableRow
                       key={item.OrderItemId}
                       hover
@@ -737,11 +728,10 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
               {!loadingDeliveries && deliveryDate && deliveries.length === 0 && (
                 <Alert severity="info">No vehicles are registered for this date.</Alert>
               )}
-              {items && (
-                <>
+              <>
                   <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
                     <Box>
-                      <Typography variant="h6" fontWeight={700}>Current items</Typography>
+                      <Typography variant="h6" fontWeight={700}>To be delivered</Typography>
                       <Typography variant="body2" color="text.secondary">
                         {selectedDeliveryId
                           ? `Select items to assign to ${selectedDelivery?.VehicleNumber}.`
@@ -759,63 +749,49 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
                   {selectedDeliveryIsComplete && (
                     <Alert severity="info" sx={{ mb: 2 }}>This vehicle is delivered. Its item assignments cannot be changed.</Alert>
                   )}
-                  {items.length === 0 ? (
+                  {toBeDeliveredItems.length === 0 ? (
                     <Paper variant="outlined" sx={{ p: 2, textAlign: 'center', color: 'text.secondary' }}>
-                      No items have been added to this order yet.
+                      No items are waiting for delivery.
                     </Paper>
                   ) : (
-                    <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: 420 }}>
-                      <Table size="small" stickyHeader sx={{ minWidth: 920 }}>
+                    <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: 360 }}>
+                      <Table size="small" stickyHeader sx={{ minWidth: 620 }}>
                         <TableHead>
                           <TableRow>
                             <TableCell padding="checkbox">
                               <Checkbox
-                                checked={assignableDeliveryItems.length > 0 && selectedDeliveryItemIds.length === assignableDeliveryItems.length}
-                                indeterminate={selectedDeliveryItemIds.length > 0 && selectedDeliveryItemIds.length < assignableDeliveryItems.length}
+                                checked={toBeDeliveredItems.length > 0 && selectedDeliveryItemIds.length === toBeDeliveredItems.length}
+                                indeterminate={selectedDeliveryItemIds.length > 0 && selectedDeliveryItemIds.length < toBeDeliveredItems.length}
                                 disabled={!selectedDeliveryId || selectedDeliveryIsComplete}
                                 onChange={(event) => setSelectedDeliveryItemIds(
-                                  event.target.checked ? assignableDeliveryItems.map((item) => item.OrderItemId) : []
+                                  event.target.checked ? toBeDeliveredItems.map((item) => item.OrderItemId) : []
                                 )}
-                                inputProps={{ 'aria-label': 'Select all assignable order items' }}
+                                inputProps={{ 'aria-label': 'Select all items to be delivered' }}
                               />
                             </TableCell>
                             <TableCell>Item</TableCell>
                             <TableCell align="right">Bags</TableCell>
                             <TableCell align="right">Kgs</TableCell>
                             <TableCell align="right">Rate</TableCell>
-                            <TableCell>Vehicle</TableCell>
-                            <TableCell>Delivery date</TableCell>
-                            <TableCell>Delivery status</TableCell>
                           </TableRow>
                         </TableHead>
                         <TableBody>
-                          {items.map((item) => {
+                          {toBeDeliveredItems.map((item) => {
                             const isSelected = selectedDeliveryItemIds.some((id) => String(id) === String(item.OrderItemId));
-                            const isDelivered = Number(item.DeliveryStatus) === 3;
-                            const deliveryStatus = {
-                              1: 'Loading',
-                              2: 'Transport',
-                              3: 'Delivered',
-                            }[Number(item.DeliveryStatus)] || 'Unassigned';
                             return (
                               <TableRow key={item.OrderItemId} hover selected={isSelected}>
                                 <TableCell padding="checkbox">
-                                  {!isDelivered && (
-                                    <Checkbox
-                                      checked={isSelected}
-                                      disabled={!selectedDeliveryId || selectedDeliveryIsComplete || savingDeliveryItems}
-                                      onChange={() => toggleDeliveryItemSelection(item.OrderItemId)}
-                                      inputProps={{ 'aria-label': `Assign ${itemLookup[item.ItemId] || `item ${item.OrderItemId}`} to selected vehicle` }}
-                                    />
-                                  )}
+                                  <Checkbox
+                                    checked={isSelected}
+                                    disabled={!selectedDeliveryId || selectedDeliveryIsComplete || savingDeliveryItems}
+                                    onChange={() => toggleDeliveryItemSelection(item.OrderItemId)}
+                                    inputProps={{ 'aria-label': `Assign ${itemLookup[item.ItemId] || `item ${item.OrderItemId}`} to selected vehicle` }}
+                                  />
                                 </TableCell>
                                 <TableCell>{itemLookup[item.ItemId] || `Item #${item.ItemId}`}</TableCell>
                                 <TableCell align="right">{item.Bags}</TableCell>
                                 <TableCell align="right">{item.Kgs}</TableCell>
                                 <TableCell align="right">{item.Rate}</TableCell>
-                                <TableCell>{item.VehicleNumber || '—'}</TableCell>
-                                <TableCell>{item.DeliveryDate || '—'}</TableCell>
-                                <TableCell>{deliveryStatus}</TableCell>
                               </TableRow>
                             );
                           })}
@@ -823,8 +799,51 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
                       </Table>
                     </TableContainer>
                   )}
-                </>
-              )}
+                  <Box>
+                    <Typography variant="h6" fontWeight={700} sx={{ mb: 1 }}>Delivered</Typography>
+                    {deliveryAssignedItems.length === 0 ? (
+                      <Paper variant="outlined" sx={{ p: 2, textAlign: 'center', color: 'text.secondary' }}>
+                        No items have been assigned to a delivery.
+                      </Paper>
+                    ) : (
+                      <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: 360 }}>
+                        <Table size="small" stickyHeader sx={{ minWidth: 760 }}>
+                          <TableHead>
+                            <TableRow>
+                              <TableCell>Item</TableCell>
+                              <TableCell align="right">Bags</TableCell>
+                              <TableCell align="right">Kgs</TableCell>
+                              <TableCell align="right">Rate</TableCell>
+                              <TableCell>Vehicle</TableCell>
+                              <TableCell>Delivery date</TableCell>
+                              <TableCell>Delivery status</TableCell>
+                            </TableRow>
+                          </TableHead>
+                          <TableBody>
+                            {deliveryAssignedItems.map((item) => {
+                              const deliveryStatus = {
+                                1: 'Loading',
+                                2: 'Transport',
+                                3: 'Delivered',
+                              }[Number(item.DeliveryStatus)] || 'Delivered';
+                              return (
+                                <TableRow key={item.OrderItemId}>
+                                  <TableCell>{itemLookup[item.ItemId] || `Item #${item.OrderItemId}`}</TableCell>
+                                  <TableCell align="right">{item.Bags}</TableCell>
+                                  <TableCell align="right">{item.Kgs}</TableCell>
+                                  <TableCell align="right">{item.Rate}</TableCell>
+                                  <TableCell>{item.VehicleNumber || '—'}</TableCell>
+                                  <TableCell>{item.DeliveryDate || '—'}</TableCell>
+                                  <TableCell>{deliveryStatus}</TableCell>
+                                </TableRow>
+                              );
+                            })}
+                          </TableBody>
+                        </Table>
+                      </TableContainer>
+                    )}
+                  </Box>
+              </>
             </Stack>
           )}
         </DialogContent>
