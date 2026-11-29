@@ -1,0 +1,322 @@
+import React, { useEffect, useState } from 'react';
+import apiBase from '../apiBase';
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Chip,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControl,
+  InputLabel,
+  MenuItem,
+  Select,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from '@mui/material';
+import AddCircleOutlineRoundedIcon from '@mui/icons-material/AddCircleOutlineRounded';
+import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
+import EditRoundedIcon from '@mui/icons-material/EditRounded';
+
+const deliveryStatuses = [
+  { value: 1, label: 'Loading' },
+  { value: 2, label: 'Transport' },
+  { value: 3, label: 'Delivered' },
+];
+
+function getTodayString() {
+  const today = new Date();
+  const month = String(today.getMonth() + 1).padStart(2, '0');
+  const day = String(today.getDate()).padStart(2, '0');
+  return `${today.getFullYear()}-${month}-${day}`;
+}
+
+function DeliveriesPanel() {
+  const [selectedDate, setSelectedDate] = useState(getTodayString());
+  const [deliveries, setDeliveries] = useState([]);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingDelivery, setEditingDelivery] = useState(null);
+  const [form, setForm] = useState({ DeliveryDate: selectedDate, VehicleNumber: '', Status: 1 });
+
+  const getAuthHeaders = () => {
+    const token = localStorage.getItem('jwtToken');
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  };
+
+  const readResponse = async (response, fallback) => {
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || fallback);
+    return data;
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadDeliveries = async () => {
+      setLoading(true);
+      setError('');
+      try {
+        const response = await fetch(
+          `${apiBase}/api/deliveries?date=${encodeURIComponent(selectedDate)}`,
+          { headers: getAuthHeaders() }
+        );
+        const data = await readResponse(response, 'Unable to load deliveries.');
+        if (!cancelled) setDeliveries(Array.isArray(data) ? data : []);
+      } catch (loadError) {
+        if (!cancelled) {
+          setDeliveries([]);
+          setError(loadError.message || 'Unable to load deliveries.');
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    loadDeliveries();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDate, refreshKey]);
+
+  const openCreateDialog = () => {
+    setEditingDelivery(null);
+    setForm({ DeliveryDate: selectedDate, VehicleNumber: '', Status: 1 });
+    setError('');
+    setDialogOpen(true);
+  };
+
+  const openEditDialog = (delivery) => {
+    setEditingDelivery(delivery);
+    setForm({
+      DeliveryDate: delivery.DeliveryDate,
+      VehicleNumber: delivery.VehicleNumber,
+      Status: delivery.Status,
+    });
+    setError('');
+    setDialogOpen(true);
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    try {
+      const response = await fetch(
+        `${apiBase}/api/deliveries${editingDelivery ? `/${editingDelivery.Id}` : ''}`,
+        {
+          method: editingDelivery ? 'PUT' : 'POST',
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+          body: JSON.stringify({
+            DeliveryDate: form.DeliveryDate,
+            VehicleNumber: form.VehicleNumber.trim(),
+            Status: Number(form.Status),
+          }),
+        }
+      );
+      await readResponse(response, `Unable to ${editingDelivery ? 'update' : 'create'} delivery.`);
+      setDialogOpen(false);
+      setNotice(`Delivery ${editingDelivery ? 'updated' : 'created'}.`);
+      setRefreshKey((current) => current + 1);
+    } catch (saveError) {
+      setError(saveError.message || 'Unable to save delivery.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (delivery) => {
+    if (!window.confirm(`Delete delivery for vehicle ${delivery.VehicleNumber}?`)) return;
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch(`${apiBase}/api/deliveries/${delivery.Id}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      });
+      await readResponse(response, 'Unable to delete delivery.');
+      setDeliveries((current) => current.filter((row) => row.Id !== delivery.Id));
+      setNotice('Delivery deleted.');
+    } catch (deleteError) {
+      setError(deleteError.message || 'Unable to delete delivery.');
+    }
+  };
+
+  return (
+    <Box>
+      <Card variant="outlined" sx={{ mb: 3 }}>
+        <CardContent>
+          <Stack
+            direction={{ xs: 'column', md: 'row' }}
+            justifyContent="space-between"
+            alignItems={{ xs: 'stretch', md: 'center' }}
+            spacing={2}
+          >
+            <Box>
+              <Typography variant="h5">Deliveries</Typography>
+              <Typography variant="body2" color="text.secondary">
+                Track vehicle progress by delivery date.
+              </Typography>
+            </Box>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <TextField
+                label="Delivery date"
+                type="date"
+                value={selectedDate}
+                onChange={(event) => {
+                  setSelectedDate(event.target.value);
+                  setNotice('');
+                }}
+                InputLabelProps={{ shrink: true }}
+                inputProps={{ 'aria-label': 'Filter deliveries by date' }}
+              />
+              <Button
+                variant="contained"
+                startIcon={<AddCircleOutlineRoundedIcon />}
+                onClick={openCreateDialog}
+                disabled={!selectedDate}
+              >
+                Add vehicle
+              </Button>
+            </Stack>
+          </Stack>
+        </CardContent>
+      </Card>
+
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      {notice && <Alert severity="success" sx={{ mb: 2 }}>{notice}</Alert>}
+
+      <Card variant="outlined">
+        <CardContent>
+          <Typography variant="h6" sx={{ mb: 2 }}>
+            Vehicles for {selectedDate || 'selected date'}
+          </Typography>
+          {loading ? (
+            <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+              <CircularProgress size={28} />
+            </Box>
+          ) : (
+            <TableContainer>
+              <Table>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Vehicle number</TableCell>
+                    <TableCell>Status</TableCell>
+                    <TableCell align="right">Actions</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {deliveries.length ? deliveries.map((delivery) => (
+                    <TableRow key={delivery.Id} hover>
+                      <TableCell>{delivery.VehicleNumber}</TableCell>
+                      <TableCell>
+                        <Chip
+                          size="small"
+                          label={deliveryStatuses.find((status) => status.value === Number(delivery.Status))?.label || `Status ${delivery.Status}`}
+                          color={Number(delivery.Status) === 3 ? 'success' : Number(delivery.Status) === 2 ? 'info' : 'warning'}
+                        />
+                      </TableCell>
+                      <TableCell align="right">
+                        <Button
+                          size="small"
+                          startIcon={<EditRoundedIcon />}
+                          onClick={() => openEditDialog(delivery)}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          size="small"
+                          color="error"
+                          startIcon={<DeleteOutlineRoundedIcon />}
+                          onClick={() => handleDelete(delivery)}
+                        >
+                          Delete
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  )) : (
+                    <TableRow>
+                      <TableCell colSpan={3} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                        No vehicles found for this date.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog
+        open={dialogOpen}
+        onClose={() => !saving && setDialogOpen(false)}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle>{editingDelivery ? 'Edit delivery' : 'Add vehicle'}</DialogTitle>
+        <DialogContent>
+          <Box component="form" id="delivery-form" onSubmit={handleSubmit} sx={{ pt: 1 }}>
+            <Stack spacing={2}>
+              <TextField
+                label="Delivery date"
+                type="date"
+                value={form.DeliveryDate}
+                onChange={(event) => setForm((current) => ({ ...current, DeliveryDate: event.target.value }))}
+                InputLabelProps={{ shrink: true }}
+                required
+                fullWidth
+              />
+              <TextField
+                label="Vehicle number"
+                value={form.VehicleNumber}
+                onChange={(event) => setForm((current) => ({ ...current, VehicleNumber: event.target.value }))}
+                required
+                fullWidth
+                autoFocus
+              />
+              <FormControl fullWidth required>
+                <InputLabel id="delivery-status-label">Status</InputLabel>
+                <Select
+                  labelId="delivery-status-label"
+                  label="Status"
+                  value={form.Status}
+                  onChange={(event) => setForm((current) => ({ ...current, Status: event.target.value }))}
+                >
+                  {deliveryStatuses.map((status) => (
+                    <MenuItem key={status.value} value={status.value}>
+                      {status.value} - {status.label}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            </Stack>
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDialogOpen(false)} disabled={saving}>Cancel</Button>
+          <Button type="submit" form="delivery-form" variant="contained" disabled={saving}>
+            {saving ? 'Saving…' : 'Save'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Box>
+  );
+}
+
+export default DeliveriesPanel;

@@ -23,6 +23,20 @@ let db = new sqlite3.Database(DBSOURCE, (err) => {
           });
         }
       });
+      db.all("PRAGMA table_info(OrderItem)", (pragmaError, columns) => {
+        if (pragmaError) {
+          console.error("Error checking OrderItem columns", pragmaError.message);
+          return;
+        }
+        if (!columns.some((column) => column.name === "DeliveryId")) {
+          db.run(
+            "ALTER TABLE OrderItem ADD COLUMN DeliveryId INTEGER REFERENCES Delivery(Id)",
+            (migrationError) => {
+              if (migrationError) console.error("Error adding OrderItem.DeliveryId", migrationError.message);
+            }
+          );
+        }
+      });
       //else console.log("Tables created/verified.");
     });
   }

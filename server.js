@@ -992,6 +992,89 @@ app.delete("/api/shops/:id", authenticateToken, (req, res) => {
   });
 });
 
+function isValidDeliveryDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsedDate = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === value;
+}
+
+function validateDeliveryInput(body = {}) {
+  const DeliveryDate = typeof body.DeliveryDate === "string" ? body.DeliveryDate.trim() : "";
+  const VehicleNumber = typeof body.VehicleNumber === "string" ? body.VehicleNumber.trim() : "";
+  const Status = Number(body.Status);
+
+  if (!isValidDeliveryDate(DeliveryDate)) return "A valid DeliveryDate is required";
+  if (!VehicleNumber) return "VehicleNumber is required";
+  if (!Number.isInteger(Status) || ![1, 2, 3].includes(Status)) {
+    return "Status must be 1 (loading), 2 (transport), or 3 (delivered)";
+  }
+  return null;
+}
+
+app.get("/api/deliveries", authenticateToken, (req, res) => {
+  const { date } = req.query;
+  if (!isValidDeliveryDate(date)) {
+    return res.status(400).json({ error: "A valid date query parameter is required" });
+  }
+
+  db.all(
+    "SELECT Id, DeliveryDate, VehicleNumber, Status FROM Delivery WHERE DeliveryDate = ? ORDER BY Id DESC",
+    [date],
+    (err, rows) => {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json(rows);
+    }
+  );
+});
+
+app.post("/api/deliveries", authenticateToken, (req, res) => {
+  const validationError = validateDeliveryInput(req.body);
+  if (validationError) return res.status(400).json({ error: validationError });
+
+  const { DeliveryDate, VehicleNumber, Status } = req.body;
+  db.run(
+    "INSERT INTO Delivery (DeliveryDate, VehicleNumber, Status) VALUES (?, ?, ?)",
+    [DeliveryDate.trim(), VehicleNumber.trim(), Number(Status)],
+    function (err) {
+      if (err) return res.status(500).json({ error: err.message });
+      res.status(201).json({ Id: this.lastID });
+    }
+  );
+});
+
+app.put("/api/deliveries/:id", authenticateToken, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) {
+    return res.status(400).json({ error: "A valid delivery Id is required" });
+  }
+  const validationError = validateDeliveryInput(req.body);
+  if (validationError) return res.status(400).json({ error: validationError });
+
+  const { DeliveryDate, VehicleNumber, Status } = req.body;
+  db.run(
+    "UPDATE Delivery SET DeliveryDate = ?, VehicleNumber = ?, Status = ? WHERE Id = ?",
+    [DeliveryDate.trim(), VehicleNumber.trim(), Number(Status), id],
+    function (err) {
+      if (err) return res.status(500).json({ error: err.message });
+      if (!this.changes) return res.status(404).json({ error: "Delivery not found" });
+      res.json({ updated: this.changes });
+    }
+  );
+});
+
+app.delete("/api/deliveries/:id", authenticateToken, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) {
+    return res.status(400).json({ error: "A valid delivery Id is required" });
+  }
+
+  db.run("DELETE FROM Delivery WHERE Id = ?", [id], function (err) {
+    if (err) return res.status(500).json({ error: err.message });
+    if (!this.changes) return res.status(404).json({ error: "Delivery not found" });
+    res.json({ deleted: this.changes });
+  });
+});
+
 // Get Orders
 app.get("/api/orders/:agentId", authenticateToken, (req, res) => {
   const isAllAgents = req.params.agentId === "all";
