@@ -160,7 +160,7 @@ app.get('/api/reports/agent-summary/:agentId', authenticateToken, (req, res) => 
     LEFT JOIN Rice r ON r.RiceId = i.RiceId
     LEFT JOIN Brand b ON b.BrandId = i.BrandId
     LEFT JOIN Status st ON st.StatusId = oi.StatusId
-    WHERE st.StatusId IN (1,2) AND o.DeliveryDate IS NULL
+    WHERE oi.DeliveryID IS NULL
     ${!isAll ? 'AND s.AgentId = ?' : ''}
     ORDER BY a.AgentName, a.AgentId, o.Date, o.OrderId, r.Odr, b.Odr, oi.Kgs
   `;
@@ -189,7 +189,7 @@ app.get('/api/reports/item-summary/:agentId', authenticateToken, (req, res) => {
     LEFT JOIN Rice r ON r.RiceId = i.RiceId
     LEFT JOIN Brand b ON b.BrandId = i.BrandId
     LEFT JOIN Status st ON st.StatusId = oi.StatusId
-    WHERE st.StatusId IN (1,2) AND o.DeliveryDate IS NULL
+    WHERE oi.DeliveryID IS NULL
     ${!isAll ? 'AND s.AgentId = ?' : ''}
     GROUP BY r.RiceId, b.BrandId
     ORDER BY Quintals DESC, r.RiceType, b.BrandName
@@ -208,7 +208,7 @@ app.get('/api/reports/item-summary/:agentId', authenticateToken, (req, res) => {
     LEFT JOIN Rice r ON r.RiceId = i.RiceId
     LEFT JOIN Brand b ON b.BrandId = i.BrandId
     LEFT JOIN Status st ON st.StatusId = oi.StatusId
-    WHERE st.StatusId IN (1,2) AND o.DeliveryDate IS NULL
+    WHERE oi.DeliveryID IS NULL
     ${!isAll ? 'AND s.AgentId = ?' : ''}
     GROUP BY r.RiceId, b.BrandId, oi.Kgs
     ORDER BY r.RiceType, b.BrandName, oi.Kgs
@@ -247,14 +247,15 @@ app.get('/api/reports/daily-report/:date', authenticateToken, (req, res) => {
     FROM Orders o 
     LEFT JOIN Shop s ON o.ShopId = s.ShopId 
     LEFT JOIN Agent a ON s.AgentId = a.AgentId 
-    LEFT JOIN OrderItem oi ON o.OrderId = oi.OrderId 
+    LEFT JOIN OrderItem oi ON o.OrderId = oi.OrderId
+    LEFT JOIN Delivery d ON oi.DeliveryId = d.Id 
     LEFT JOIN Item i ON i.ItemId = oi.ItemId 
     LEFT JOIN Rice r ON r.RiceId = i.RiceId 
     LEFT JOIN "Type" t ON t.Id = r.TypeId 
     LEFT JOIN Brand b ON b.BrandId = i.BrandId 
     LEFT JOIN Status st ON st.StatusId = oi.StatusId 
-    WHERE o.DeliveryDate IS NOT NULL 
-      AND o.DeliveryDate = ? 
+    WHERE d.Id IS NOT NULL 
+      AND d.DeliveryDate = ? 
     ORDER BY a.AgentName, o.OrderId, s.ShopId
   `;
 
@@ -393,7 +394,7 @@ app.get('/api/reports/check-report/', authenticateToken, (req, res) => {
     LEFT JOIN Rice r ON r.RiceId = i.RiceId
     LEFT JOIN Brand b ON b.BrandId = i.BrandId
     LEFT JOIN Status st ON st.StatusId = oi.StatusId
-    WHERE  st.StatusId IN (1,2) AND o.DeliveryDate IS NULL
+    WHERE oi.DeliveryID IS NULL
     ORDER BY o.OrderId, s.ShopId
   `;
  
@@ -507,7 +508,7 @@ app.get("/api/rice-report/:riceId", (req, res) => {
     LEFT JOIN Rice r ON r.RiceId = i.RiceId
     LEFT JOIN Brand b ON b.BrandId = i.BrandId
     LEFT JOIN Status st ON st.StatusId = oi.StatusId
-    WHERE st.StatusId IN (1,2) AND o.DeliveryDate IS NULL ${filter}
+    WHERE oi.DeliveryID IS NULL ${filter}
     ORDER BY o.Date, o.OrderId, s.ShopId
   `;
 
@@ -555,8 +556,7 @@ app.get("/api/brandsummary", (req, res) => {
         LEFT JOIN Status st ON st.StatusId = oi.StatusId
         LEFT JOIN Rice r ON r.RiceId = i.RiceId
         LEFT JOIN Brand b ON b.BrandId = i.BrandId
-        WHERE st.StatusId IN (1,2)
-          AND o.DeliveryDate IS NULL
+        WHERE oi.DeliveryID IS NULL
         GROUP BY r.RiceId, b.BrandId, oi.Kgs
         ORDER BY r.Odr, b.Odr, oi.Kgs ASC
     `;
@@ -627,8 +627,7 @@ app.get("/api/agentsummary", (req, res) => {
         INNER JOIN Status st ON st.StatusId = oi.StatusId
         INNER JOIN Rice r ON r.RiceId = i.RiceId
         INNER JOIN Brand b ON b.BrandId = i.BrandId
-        WHERE st.StatusId IN (1,2)
-          AND o.DeliveryDate IS NULL
+        WHERE oi.DeliveryID IS NULL
         GROUP BY
             a.AgentId,
             r.RiceId,
@@ -905,6 +904,8 @@ app.patch("/api/items/:id/active", authenticateToken, (req, res) => {
 
 /* ---------- API: SHOPS (JOIN with Agent) ---------- */
 /* LIST with AgentName */
+
+/*checklist*/
 app.get("/api/shops", authenticateToken, (req, res) => {
   const sql = `
     SELECT s.ShopId, s.ShopName, s.Place, s.Address, s.PhoneNumber, s.GST,
