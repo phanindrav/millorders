@@ -675,11 +675,26 @@ function ReportsPanel() {
       if (!deliveryMap.has(deliveryKey)) {
         deliveryMap.set(deliveryKey, {
           vehicleNumber: row.VehicleNumber || '—',
+          quintals: 0,
+          amount: 0,
+          bagsByKgs: new Map(),
           orderShops: new Map(),
         });
       }
 
       const deliveryEntry = deliveryMap.get(deliveryKey);
+      const quintals = Number(row.Quintals) || 0;
+      deliveryEntry.quintals += quintals;
+      deliveryEntry.amount += Number(row.Amount) || 0;
+
+      const kgsKey = row.Kgs == null ? '—' : String(row.Kgs);
+      if (!deliveryEntry.bagsByKgs.has(kgsKey)) {
+        deliveryEntry.bagsByKgs.set(kgsKey, { bags: 0, quintals: 0 });
+      }
+      const weightSummary = deliveryEntry.bagsByKgs.get(kgsKey);
+      weightSummary.bags += Number(row.Bags) || 0;
+      weightSummary.quintals += quintals;
+
       const orderShopKey = `${row.AgentId ?? row.AgentName ?? 'unknown'}|${row.OrderId ?? '0'}|${row.ShopName ?? '—'}|${row.Place ?? '—'}`;
 
       if (!deliveryEntry.orderShops.has(orderShopKey)) {
@@ -704,6 +719,9 @@ function ReportsPanel() {
         orderShop.items.forEach((item, itemIndex) => {
           flattened.push({
             vehicleNumber: deliveryEntry.vehicleNumber,
+            vehicleQuintals: deliveryEntry.quintals,
+            vehicleAmount: deliveryEntry.amount,
+            vehicleBagsByKgs: Array.from(deliveryEntry.bagsByKgs.entries()),
             showVehicle: orderShopIndex === 0 && itemIndex === 0,
             vehicleRowSpan: totalDeliveryRows,
             agentName: orderShop.agentName,
@@ -1887,7 +1905,7 @@ function ReportsPanel() {
                 <TableHead>
                   <TableRow>
                             <TableCell>Vehicle</TableCell>
-                    <TableCell>Order / Shop</TableCell>
+                    <TableCell>Shop / Order / Agent</TableCell>
                     <TableCell>Item & Brand</TableCell>
                     <TableCell align="right">Bags</TableCell>
                     <TableCell align="right">Kgs</TableCell>
@@ -1909,15 +1927,28 @@ function ReportsPanel() {
                         <TableRow key={`${row.orderId}-${row.itemName}-${row.brand}-${index}`} hover>
                           {row.showVehicle ? (
                             <TableCell rowSpan={row.vehicleRowSpan} sx={{ verticalAlign: 'top', fontWeight: 600 }}>
-                              {row.vehicleNumber}
+                              <Box>{row.vehicleNumber}</Box>
+                              <Box sx={{ mt: 0.5, fontSize: '0.8rem', fontWeight: 600 }}>
+                                Total: {formatNumber(row.vehicleQuintals)} Qtls
+                              </Box>
+                              <Box sx={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                                Value: {formatNumber(row.vehicleAmount)}
+                              </Box>
+                              <Box sx={{ mt: 0.5, fontSize: '0.75rem', color: 'text.secondary' }}>
+                                {row.vehicleBagsByKgs.map(([kgs, summary]) => (
+                                  <Box key={kgs}>
+                                    {kgs} kg: {summary.bags} bags, {formatNumber(summary.quintals)} Qtls
+                                  </Box>
+                                ))}
+                              </Box>
                             </TableCell>
                           ) : null}
                           {row.showOrderShop ? (
                             <TableCell rowSpan={row.orderShopRowSpan} sx={{ verticalAlign: 'top' }}>
-                              <Box component="div" sx={{ fontWeight: 700 }}>{row.agentName}</Box>
-                              <Box component="div" sx={{ fontWeight: 600 }}>#{row.orderId}</Box>
-                              <Box component="div">{row.shopName || '—'}</Box>
+                              <Box component="div" sx={{ fontWeight: 700 }}>{row.shopName || '—'}</Box>
                               <Box component="div" color="text.secondary">{row.place || '—'}</Box>
+                              <Box component="div" sx={{ fontWeight: 600 }}>#{row.orderId}</Box>
+                              <Box component="div">{row.agentName}</Box>
                             </TableCell>
                           ) : null}
                           <TableCell>{`${row.itemName} • ${row.brand}`}</TableCell>

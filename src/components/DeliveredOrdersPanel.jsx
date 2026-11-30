@@ -100,11 +100,27 @@ function DeliveredOrdersPanel() {
       if (!deliveryMap.has(deliveryKey)) {
         deliveryMap.set(deliveryKey, {
           vehicleNumber: row.VehicleNumber || '—',
+          quintals: 0,
+          amount: 0,
+          bagsByKgs: new Map(),
           orderShops: new Map(),
         });
       }
 
       const deliveryEntry = deliveryMap.get(deliveryKey);
+      const quintals = Number(row.Quintals) || 0;
+      const amount = Number(row.Amount) || 0;
+      const kgsKey = row.Kgs == null ? '—' : String(row.Kgs);
+      deliveryEntry.quintals += quintals;
+      deliveryEntry.amount += amount;
+
+      if (!deliveryEntry.bagsByKgs.has(kgsKey)) {
+        deliveryEntry.bagsByKgs.set(kgsKey, { bags: 0, quintals: 0 });
+      }
+      const weightSummary = deliveryEntry.bagsByKgs.get(kgsKey);
+      weightSummary.bags += Number(row.Bags) || 0;
+      weightSummary.quintals += quintals;
+
       const orderShopKey = `${row.AgentId ?? row.AgentName ?? 'unknown'}|${row.OrderId ?? '—'}|${row.ShopName ?? '—'}|${row.Place ?? '—'}`;
       if (!deliveryEntry.orderShops.has(orderShopKey)) {
         deliveryEntry.orderShops.set(orderShopKey, {
@@ -129,6 +145,9 @@ function DeliveredOrdersPanel() {
           groupedRows.push({
             ...item,
             vehicleNumber: deliveryEntry.vehicleNumber,
+            vehicleQuintals: deliveryEntry.quintals,
+            vehicleAmount: deliveryEntry.amount,
+            vehicleBagsByKgs: Array.from(deliveryEntry.bagsByKgs.entries()),
             showVehicle: orderShopIndex === 0 && itemIndex === 0,
             vehicleRowSpan,
             agentName: orderShop.agentName,
@@ -297,7 +316,20 @@ function DeliveredOrdersPanel() {
                     <TableRow key={`${row.OrderId}-${row.ItemName}-${row.Brand}-${index}`} hover>
                       {row.showVehicle ? (
                         <TableCell rowSpan={row.vehicleRowSpan} sx={{ verticalAlign: 'top', fontWeight: 600 }}>
-                          {row.vehicleNumber}
+                          <Box>{row.vehicleNumber}</Box>
+                          <Box sx={{ mt: 0.5, fontSize: '0.8rem', fontWeight: 600 }}>
+                            Total: {formatNumber(row.vehicleQuintals)} Qtls
+                          </Box>
+                          <Box sx={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                            Value: {formatNumber(row.vehicleAmount)}
+                          </Box>
+                          <Box sx={{ mt: 0.5, fontSize: '0.75rem', color: 'text.secondary' }}>
+                            {row.vehicleBagsByKgs.map(([kgs, summary]) => (
+                              <Box key={kgs}>
+                                {kgs} kg: {summary.bags} bags, {formatNumber(summary.quintals)} Qtls
+                              </Box>
+                            ))}
+                          </Box>
                         </TableCell>
                       ) : null}
                       {row.showOrderShop ? (
