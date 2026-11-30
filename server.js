@@ -227,7 +227,10 @@ app.get('/api/reports/daily-report/:date', authenticateToken, (req, res) => {
   const { date } = req.params;
 
   const sql = `
-    SELECT  
+    SELECT
+      d.Id AS DeliveryId,
+      d.DeliveryDate,
+      d.VehicleNumber,
       a.AgentId, 
       a.AgentName, 
       s.ShopName, 
@@ -256,7 +259,7 @@ app.get('/api/reports/daily-report/:date', authenticateToken, (req, res) => {
     LEFT JOIN Status st ON st.StatusId = oi.StatusId 
     WHERE d.Id IS NOT NULL 
       AND d.DeliveryDate = ? 
-    ORDER BY a.AgentName, o.OrderId, s.ShopId
+    ORDER BY d.VehicleNumber, d.Id, a.AgentName, o.OrderId, s.ShopId
   `;
 
   db.all(sql, [date], (err, rows) => {

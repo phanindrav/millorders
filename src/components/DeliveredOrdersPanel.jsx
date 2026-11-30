@@ -88,26 +88,27 @@ function DeliveredOrdersPanel() {
     const search = searchText.trim().toLocaleLowerCase();
     if (!search) return orders;
 
-    return orders.filter((row) => [row.AgentName, row.ShopName]
+    return orders.filter((row) => [row.AgentName, row.ShopName, row.VehicleNumber]
       .some((value) => String(value || '').toLocaleLowerCase().includes(search)));
   }, [orders, searchText]);
 
   const groupedOrders = useMemo(() => {
-    const agentMap = new Map();
+    const deliveryMap = new Map();
 
     filteredOrders.forEach((row) => {
-      const agentKey = String(row.AgentId ?? row.AgentName ?? 'Unknown');
-      if (!agentMap.has(agentKey)) {
-        agentMap.set(agentKey, {
-          agentName: row.AgentName || '—',
-          orders: new Map(),
+      const deliveryKey = String(row.DeliveryId ?? row.VehicleNumber ?? 'unknown');
+      if (!deliveryMap.has(deliveryKey)) {
+        deliveryMap.set(deliveryKey, {
+          vehicleNumber: row.VehicleNumber || '—',
+          orderShops: new Map(),
         });
       }
 
-      const agentEntry = agentMap.get(agentKey);
-      const orderKey = `${row.OrderId ?? '—'}|${row.ShopName ?? '—'}|${row.Place ?? '—'}`;
-      if (!agentEntry.orders.has(orderKey)) {
-        agentEntry.orders.set(orderKey, {
+      const deliveryEntry = deliveryMap.get(deliveryKey);
+      const orderShopKey = `${row.AgentId ?? row.AgentName ?? 'unknown'}|${row.OrderId ?? '—'}|${row.ShopName ?? '—'}|${row.Place ?? '—'}`;
+      if (!deliveryEntry.orderShops.has(orderShopKey)) {
+        deliveryEntry.orderShops.set(orderShopKey, {
+          agentName: row.AgentName || '—',
           orderId: row.OrderId || '—',
           shopName: row.ShopName || '—',
           place: row.Place || '—',
@@ -115,23 +116,24 @@ function DeliveredOrdersPanel() {
         });
       }
 
-      agentEntry.orders.get(orderKey).items.push(row);
+      deliveryEntry.orderShops.get(orderShopKey).items.push(row);
     });
 
     const groupedRows = [];
-    agentMap.forEach((agentEntry) => {
-      const orderGroups = Array.from(agentEntry.orders.values());
-      const agentRowSpan = orderGroups.reduce((total, order) => total + order.items.length, 0);
+    deliveryMap.forEach((deliveryEntry) => {
+      const orderShops = Array.from(deliveryEntry.orderShops.values());
+      const vehicleRowSpan = orderShops.reduce((total, orderShop) => total + orderShop.items.length, 0);
 
-      orderGroups.forEach((order, orderIndex) => {
-        order.items.forEach((item, itemIndex) => {
+      orderShops.forEach((orderShop, orderShopIndex) => {
+        orderShop.items.forEach((item, itemIndex) => {
           groupedRows.push({
             ...item,
-            agentName: agentEntry.agentName,
-            showAgent: orderIndex === 0 && itemIndex === 0,
-            agentRowSpan,
-            showOrder: itemIndex === 0,
-            orderRowSpan: order.items.length,
+            vehicleNumber: deliveryEntry.vehicleNumber,
+            showVehicle: orderShopIndex === 0 && itemIndex === 0,
+            vehicleRowSpan,
+            agentName: orderShop.agentName,
+            showOrderShop: itemIndex === 0,
+            orderShopRowSpan: orderShop.items.length,
           });
         });
       });
@@ -274,7 +276,7 @@ function DeliveredOrdersPanel() {
               <Table size="small">
                 <TableHead>
                   <TableRow>
-                    <TableCell>Agent</TableCell>
+                    <TableCell>Vehicle</TableCell>
                     <TableCell>Order / Shop</TableCell>
                     <TableCell>Item &amp; Brand</TableCell>
                     <TableCell align="right">Bags</TableCell>
@@ -293,13 +295,14 @@ function DeliveredOrdersPanel() {
                     </TableRow>
                   ) : groupedOrders.map((row, index) => (
                     <TableRow key={`${row.OrderId}-${row.ItemName}-${row.Brand}-${index}`} hover>
-                      {row.showAgent ? (
-                        <TableCell rowSpan={row.agentRowSpan} sx={{ verticalAlign: 'top', fontWeight: 600 }}>
-                          {row.agentName}
+                      {row.showVehicle ? (
+                        <TableCell rowSpan={row.vehicleRowSpan} sx={{ verticalAlign: 'top', fontWeight: 600 }}>
+                          {row.vehicleNumber}
                         </TableCell>
                       ) : null}
-                      {row.showOrder ? (
-                        <TableCell rowSpan={row.orderRowSpan} sx={{ verticalAlign: 'top' }}>
+                      {row.showOrderShop ? (
+                        <TableCell rowSpan={row.orderShopRowSpan} sx={{ verticalAlign: 'top' }}>
+                          <Box sx={{ fontWeight: 700 }}>{row.agentName}</Box>
                           <Box sx={{ fontWeight: 600 }}>#{row.OrderId || '—'}</Box>
                           <Box component="span">{row.ShopName || '—'}{row.Place ? ` • ${row.Place}` : ''}</Box>
                         </TableCell>
