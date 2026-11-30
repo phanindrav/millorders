@@ -1296,11 +1296,17 @@ app.put("/api/orders/:id/assignment", authenticateToken, (req, res) => {
   }
 
   db.get(
-    "SELECT OrderId, Date FROM Orders WHERE OrderId = ? AND DeliveryDate IS NULL",
+    `SELECT OrderId, Date
+     FROM Orders o
+     WHERE OrderId = ?
+       AND NOT EXISTS (
+         SELECT 1 FROM OrderItem oi
+         WHERE oi.OrderId = o.OrderId AND oi.DeliveryId IS NOT NULL
+       )`,
     [req.params.id],
     (orderError, order) => {
       if (orderError) return res.status(500).json({ error: "Unable to load order" });
-      if (!order) return res.status(404).json({ error: "Undelivered order not found" });
+      if (!order) return res.status(404).json({ error: "Order not found or already assigned to a delivery" });
 
       db.get(
         "SELECT ShopId FROM Shop WHERE ShopId = ? AND AgentId = ?",
@@ -1319,11 +1325,17 @@ app.put("/api/orders/:id/assignment", authenticateToken, (req, res) => {
               }
 
               db.run(
-                "UPDATE Orders SET ShopId = ? WHERE OrderId = ? AND DeliveryDate IS NULL",
+                `UPDATE Orders
+                 SET ShopId = ?
+                 WHERE OrderId = ?
+                   AND NOT EXISTS (
+                     SELECT 1 FROM OrderItem oi
+                     WHERE oi.OrderId = Orders.OrderId AND oi.DeliveryId IS NOT NULL
+                   )`,
                 [ShopId, req.params.id],
                 function (updateError) {
                   if (updateError) return res.status(500).json({ error: "Unable to update order assignment" });
-                  if (!this.changes) return res.status(404).json({ error: "Undelivered order not found" });
+                  if (!this.changes) return res.status(404).json({ error: "Order not found or already assigned to a delivery" });
                   res.json({ message: "Order assignment updated successfully" });
                 }
               );
