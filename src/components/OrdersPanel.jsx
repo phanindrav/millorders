@@ -25,6 +25,7 @@ import Inventory2RoundedIcon from '@mui/icons-material/Inventory2Rounded';
 import LocalShippingRoundedIcon from '@mui/icons-material/LocalShippingRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import EditRoundedIcon from '@mui/icons-material/EditRounded';
+import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import DataTable from './DataTable';
 import OrderItemsManager from './OrderItemsManager';
 
@@ -493,6 +494,24 @@ function OrdersPanel({ agents = [], agentSummary = [], initialAgentId = '' }) {
                   </Box>
                 </Grid>
               ) : null}
+              <Grid item xs={12} md={1}>
+                <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <Tooltip title="Refresh orders">
+                    <span>
+                      <Button
+                        variant="outlined"
+                        color="primary"
+                        onClick={handleLoadOrdersForSelectedAgent}
+                        disabled={!selectedAgentId || loading}
+                        sx={{ height: 56, minWidth: 56, px: 1 }}
+                        aria-label="Refresh orders"
+                      >
+                        <RefreshRoundedIcon />
+                      </Button>
+                    </span>
+                  </Tooltip>
+                </Box>
+              </Grid>
             </Grid>
           </form>
 
