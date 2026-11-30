@@ -34,6 +34,8 @@ import {
   Typography,
 } from '@mui/material';
 import AddCircleOutlineRoundedIcon from '@mui/icons-material/AddCircleOutlineRounded';
+import ChevronLeftRoundedIcon from '@mui/icons-material/ChevronLeftRounded';
+import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
 import EditRoundedIcon from '@mui/icons-material/EditRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import CallSplitRoundedIcon from '@mui/icons-material/CallSplitRounded';
@@ -60,6 +62,13 @@ const filterCatalogOptions = (options, { inputValue }) => {
 function getTodayDate() {
   const today = new Date();
   return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+}
+
+function getDateOffset(dateValue, offset) {
+  const [year, month, day] = dateValue.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  date.setDate(date.getDate() + offset);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
 function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) {
@@ -224,6 +233,10 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
   const selectedDeliveryIsComplete = Number(selectedDelivery?.Status) === 3 && Boolean(selectedDelivery?.HasAssignedItems);
   const toBeDeliveredItems = items.filter((item) => !item.DeliveryId && Number(item.DeliveryStatus) !== 3);
   const deliveryAssignedItems = items.filter((item) => Boolean(item.DeliveryId) || Number(item.DeliveryStatus) === 3);
+  const toBeDeliveredQuintals = toBeDeliveredItems.reduce((total, item) => total + getItemQuintals(item), 0);
+  const toBeDeliveredAmount = toBeDeliveredItems.reduce((total, item) => total + getItemTotal(item), 0);
+  const deliveredQuintals = deliveryAssignedItems.reduce((total, item) => total + getItemQuintals(item), 0);
+  const deliveredAmount = deliveryAssignedItems.reduce((total, item) => total + getItemTotal(item), 0);
 
   useEffect(() => {
     setSelectedDeliveryItemIds(toBeDeliveredItems.map((item) => item.OrderItemId));
@@ -456,6 +469,14 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
     } finally {
       setCreatingVehicle(false);
     }
+  };
+
+  const changeDeliveryDate = (offset) => {
+    if (!deliveryDate) return;
+    setDeliveryDate(getDateOffset(deliveryDate, offset));
+    setSelectedDeliveryId('');
+    setDeliveries([]);
+    setSelectedDeliveryItemIds([]);
   };
 
   const handleSaveDeliveryItems = async () => {
@@ -775,28 +796,48 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
               <Box
                 sx={{
                   display: 'grid',
-                  gridTemplateColumns: { xs: '1fr', sm: 'minmax(160px, 190px) minmax(180px, 240px) auto' },
+                  gridTemplateColumns: { xs: '1fr', sm: 'minmax(240px, 280px) minmax(180px, 240px) auto' },
                   gap: 1.5,
                   alignItems: 'center',
                   width: '100%',
-                  maxWidth: 680,
+                  maxWidth: 760,
                 }}
               >
-                <TextField
-                  label="Delivery date"
-                  type="date"
-                  value={deliveryDate}
-                  onChange={(event) => {
-                    const nextDate = event.target.value;
-                    if (nextDate !== deliveryDate) {
-                      setDeliveryDate(nextDate);
-                      setSelectedDeliveryId('');
-                      setDeliveries([]);
-                    }
-                  }}
-                  InputLabelProps={{ shrink: true }}
-                  required
-                />
+                <Stack direction="row" spacing={0.5} alignItems="center">
+                  <IconButton
+                    size="small"
+                    aria-label="Previous delivery date"
+                    onClick={() => changeDeliveryDate(-1)}
+                    disabled={!deliveryDate}
+                  >
+                    <ChevronLeftRoundedIcon />
+                  </IconButton>
+                  <TextField
+                    label="Delivery date"
+                    type="date"
+                    value={deliveryDate}
+                    onChange={(event) => {
+                      const nextDate = event.target.value;
+                      if (nextDate !== deliveryDate) {
+                        setDeliveryDate(nextDate);
+                        setSelectedDeliveryId('');
+                        setDeliveries([]);
+                        setSelectedDeliveryItemIds([]);
+                      }
+                    }}
+                    InputLabelProps={{ shrink: true }}
+                    required
+                    sx={{ flex: 1, minWidth: 0 }}
+                  />
+                  <IconButton
+                    size="small"
+                    aria-label="Next delivery date"
+                    onClick={() => changeDeliveryDate(1)}
+                    disabled={!deliveryDate}
+                  >
+                    <ChevronRightRoundedIcon />
+                  </IconButton>
+                </Stack>
                 <FormControl disabled={!deliveryDate || loadingDeliveries}>
                   <InputLabel id="order-delivery-vehicle-label">Vehicle</InputLabel>
                   <Select
@@ -864,7 +905,7 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
                     </Paper>
                   ) : (
                     <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: 360 }}>
-                      <Table size="small" stickyHeader sx={{ minWidth: 620 }}>
+                      <Table size="small" stickyHeader sx={{ minWidth: 760 }}>
                         <TableHead>
                           <TableRow>
                             <TableCell padding="checkbox">
@@ -882,6 +923,8 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
                             <TableCell align="right">Bags</TableCell>
                             <TableCell align="right">Kgs</TableCell>
                             <TableCell align="right">Rate</TableCell>
+                            <TableCell align="right">Quintals</TableCell>
+                            <TableCell align="right">Amount</TableCell>
                           </TableRow>
                         </TableHead>
                         <TableBody>
@@ -901,9 +944,20 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
                                 <TableCell align="right">{item.Bags}</TableCell>
                                 <TableCell align="right">{item.Kgs}</TableCell>
                                 <TableCell align="right">{item.Rate}</TableCell>
+                                <TableCell align="right">{formatQuintals(getItemQuintals(item))}</TableCell>
+                                <TableCell align="right">₹{formatAmount(getItemTotal(item))}</TableCell>
                               </TableRow>
                             );
                           })}
+                          <TableRow sx={{ '& td': { fontWeight: 700, bgcolor: 'action.hover' } }}>
+                            <TableCell />
+                            <TableCell>Total</TableCell>
+                            <TableCell />
+                            <TableCell />
+                            <TableCell />
+                            <TableCell align="right">{formatQuintals(toBeDeliveredQuintals)}</TableCell>
+                            <TableCell align="right">₹{formatAmount(toBeDeliveredAmount)}</TableCell>
+                          </TableRow>
                         </TableBody>
                       </Table>
                     </TableContainer>
@@ -928,7 +982,7 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
                       </Paper>
                     ) : (
                       <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: 360 }}>
-                        <Table size="small" stickyHeader sx={{ minWidth: 760 }}>
+                        <Table size="small" stickyHeader sx={{ minWidth: 900 }}>
                           <TableHead>
                             <TableRow>
                               <TableCell padding="checkbox">
@@ -944,18 +998,14 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
                               <TableCell align="right">Bags</TableCell>
                               <TableCell align="right">Kgs</TableCell>
                               <TableCell align="right">Rate</TableCell>
+                              <TableCell align="right">Quintals</TableCell>
+                              <TableCell align="right">Amount</TableCell>
                               <TableCell>Vehicle</TableCell>
                               <TableCell>Delivery date</TableCell>
-                              <TableCell>Delivery status</TableCell>
                             </TableRow>
                           </TableHead>
                           <TableBody>
                             {deliveryAssignedItems.map((item) => {
-                              const deliveryStatus = {
-                                1: 'Loading',
-                                2: 'Transport',
-                                3: 'Delivered',
-                              }[Number(item.DeliveryStatus)] || 'Delivered';
                               const isSelected = selectedDeliveredItemIds.some((id) => String(id) === String(item.OrderItemId));
                               return (
                                 <TableRow key={item.OrderItemId}>
@@ -971,12 +1021,24 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
                                   <TableCell align="right">{item.Bags}</TableCell>
                                   <TableCell align="right">{item.Kgs}</TableCell>
                                   <TableCell align="right">{item.Rate}</TableCell>
+                                  <TableCell align="right">{formatQuintals(getItemQuintals(item))}</TableCell>
+                                  <TableCell align="right">₹{formatAmount(getItemTotal(item))}</TableCell>
                                   <TableCell>{item.VehicleNumber || '—'}</TableCell>
                                   <TableCell>{item.DeliveryDate || '—'}</TableCell>
-                                  <TableCell>{deliveryStatus}</TableCell>
                                 </TableRow>
                               );
                             })}
+                            <TableRow sx={{ '& td': { fontWeight: 700, bgcolor: 'action.hover' } }}>
+                              <TableCell />
+                              <TableCell>Total</TableCell>
+                              <TableCell />
+                              <TableCell />
+                              <TableCell />
+                              <TableCell align="right">{formatQuintals(deliveredQuintals)}</TableCell>
+                              <TableCell align="right">₹{formatAmount(deliveredAmount)}</TableCell>
+                              <TableCell />
+                              <TableCell />
+                            </TableRow>
                           </TableBody>
                         </Table>
                       </TableContainer>
