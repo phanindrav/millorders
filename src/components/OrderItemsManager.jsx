@@ -112,19 +112,6 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
     }
   };
 
-  const loadStatuses = async () => {
-    try {
-      const response = await fetch(`${apiBase}/api/Status`, { headers: getAuthHeaders() });
-      if (!response.ok) throw new Error('Status endpoint unavailable');
-      const data = await response.json();
-      if (Array.isArray(data) && data.length) {
-        setStatuses(data);
-      }
-    } catch (error) {
-      setStatuses(defaultStatuses);
-    }
-  };
-
   const loadItems = async () => {
     if (!order?.OrderId) return;
     setLoading(true);
@@ -150,7 +137,6 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
   useEffect(() => {
     if (open) {
       loadCatalog();
-      loadStatuses();
       loadItems();
       setActiveTab(0);
     }

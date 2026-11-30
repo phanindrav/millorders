@@ -59,7 +59,6 @@ CREATE TABLE IF NOT EXISTS Orders (
     OrderId INTEGER PRIMARY KEY AUTOINCREMENT,
     ShopId INTEGER,
     Date TEXT,
-    DeliveryDate TEXT NULL,
     FOREIGN KEY (ShopId) REFERENCES Shop (ShopId)
 );
 

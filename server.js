@@ -905,16 +905,17 @@ app.patch("/api/items/:id/active", authenticateToken, (req, res) => {
 /* ---------- API: SHOPS (JOIN with Agent) ---------- */
 /* LIST with AgentName */
 
-/*checklist*/
 app.get("/api/shops", authenticateToken, (req, res) => {
   const sql = `
-    SELECT s.ShopId, s.ShopName, s.Place, s.Address, s.PhoneNumber, s.GST,
-           s.AgentId, a.AgentName, COUNT(o.OrderId) AS PendingOrders
-    FROM Shop s
-    LEFT JOIN Agent a ON a.AgentId = s.AgentId
-    LEFT JOIN Orders o ON o.ShopId = s.ShopId AND o.DeliveryDate IS NULL
-    GROUP BY s.ShopId
-    ORDER BY s.ShopName
+    SELECT s.ShopId, s.ShopName, s.Place, s.Address, s.PhoneNumber, 
+       s.GST, s.AgentId, a.AgentName, COUNT(o.OrderId) AS PendingOrders
+FROM Shop s
+LEFT JOIN Agent a ON a.AgentId = s.AgentId
+LEFT JOIN Orders o ON o.ShopId = s.ShopId 
+LEFT JOIN OrderItem oi ON o.OrderId = oi.OrderId
+WHERE oi.DeliveryId IS NULL
+GROUP BY s.ShopId
+ORDER BY s.ShopName
   `;
   db.all(sql, [], (err, rows) => {
     if (err) return res.status(400).json({ error: err.message });

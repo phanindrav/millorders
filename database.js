@@ -42,6 +42,17 @@ let db = new sqlite3.Database(DBSOURCE, (err) => {
           });
         }
       });
+      db.all("PRAGMA table_info(Orders)", (pragmaError, columns) => {
+        if (pragmaError) {
+          console.error("Error checking Orders columns", pragmaError.message);
+          return;
+        }
+        if (columns.some((column) => column.name === "DeliveryDate")) {
+          db.run("ALTER TABLE Orders DROP COLUMN DeliveryDate", (migrationError) => {
+            if (migrationError) console.error("Error removing Orders.DeliveryDate", migrationError.message);
+          });
+        }
+      });
       //else console.log("Tables created/verified.");
     });
   }
