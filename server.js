@@ -975,14 +975,14 @@ function isValidDeliveryDate(value) {
   return !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === value;
 }
 
-function validateDeliveryInput(body = {}) {
+function validateDeliveryInput(body = {}, requireStatus = true) {
   const DeliveryDate = typeof body.DeliveryDate === "string" ? body.DeliveryDate.trim() : "";
   const VehicleNumber = typeof body.VehicleNumber === "string" ? body.VehicleNumber.trim() : "";
   const Status = Number(body.Status);
 
   if (!isValidDeliveryDate(DeliveryDate)) return "A valid DeliveryDate is required";
   if (!VehicleNumber) return "VehicleNumber is required";
-  if (!Number.isInteger(Status) || ![1, 2, 3].includes(Status)) {
+  if (requireStatus && (!Number.isInteger(Status) || ![1, 2, 3].includes(Status))) {
     return "Status must be 1 (loading), 2 (transport), or 3 (delivered)";
   }
   return null;
@@ -995,7 +995,11 @@ app.get("/api/deliveries", authenticateToken, (req, res) => {
   }
 
   db.all(
-    "SELECT Id, DeliveryDate, VehicleNumber, Status FROM Delivery WHERE DeliveryDate = ? ORDER BY Id DESC",
+    `SELECT d.Id, d.DeliveryDate, d.VehicleNumber, d.Status,
+            EXISTS (SELECT 1 FROM OrderItem oi WHERE oi.DeliveryId = d.Id) AS HasAssignedItems
+     FROM Delivery d
+     WHERE d.DeliveryDate = ?
+     ORDER BY d.Id DESC`,
     [date],
     (err, rows) => {
       if (err) return res.status(500).json({ error: err.message });
@@ -1005,13 +1009,13 @@ app.get("/api/deliveries", authenticateToken, (req, res) => {
 });
 
 app.post("/api/deliveries", authenticateToken, (req, res) => {
-  const validationError = validateDeliveryInput(req.body);
+  const validationError = validateDeliveryInput(req.body, false);
   if (validationError) return res.status(400).json({ error: validationError });
 
-  const { DeliveryDate, VehicleNumber, Status } = req.body;
+  const { DeliveryDate, VehicleNumber } = req.body;
   db.run(
     "INSERT INTO Delivery (DeliveryDate, VehicleNumber, Status) VALUES (?, ?, ?)",
-    [DeliveryDate.trim(), VehicleNumber.trim(), Number(Status)],
+    [DeliveryDate.trim(), VehicleNumber.trim(), 3],
     function (err) {
       if (err) return res.status(500).json({ error: err.message });
       res.status(201).json({ Id: this.lastID });
@@ -1118,49 +1122,72 @@ app.put("/api/orders/:orderId/items/delivery", authenticateToken, (req, res) => 
         db.get("SELECT Id, Status FROM Delivery WHERE Id = ?", [deliveryId], (deliveryError, deliveryRow) => {
           if (deliveryError) return rollback(500, "Unable to validate delivery");
           if (!deliveryRow) return rollback(404, "Delivery not found");
-          if (Number(deliveryRow.Status) === 3) {
-            return rollback(409, "Items cannot be assigned to a delivered vehicle");
-          }
 
-          const assignItems = () => {
-            const finish = () => {
-              db.run("COMMIT", (commitError) => {
-                if (commitError) return rollback(500, "Unable to save delivery assignments");
-                res.json({ updated: itemIds.length });
-              });
-            };
-
-            if (!itemIds.length) return finish();
-
-            const placeholders = itemIds.map(() => "?").join(",");
-            db.run(
-              `UPDATE OrderItem SET DeliveryId = ? WHERE OrderId = ? AND OrderItemId IN (${placeholders})`,
-              [deliveryId, orderId, ...itemIds],
-              (assignError) => {
-                if (assignError) return rollback(500, "Unable to assign selected order items");
-                finish();
+          db.get(
+            "SELECT 1 AS HasAssignedItems FROM OrderItem WHERE DeliveryId = ? LIMIT 1",
+            [deliveryId],
+            (assignedItemsError, assignedItems) => {
+              if (assignedItemsError) return rollback(500, "Unable to validate delivery items");
+              const isDelivered = Number(deliveryRow.Status) === 3;
+              if (isDelivered && assignedItems) {
+                return rollback(409, "Items cannot be assigned to a delivered vehicle");
               }
-            );
-          };
 
-          if (!itemIds.length) return assignItems();
+              const resetNewDeliveryStatus = isDelivered && itemIds.length > 0;
+              const finish = () => {
+                db.run("COMMIT", (commitError) => {
+                  if (commitError) return rollback(500, "Unable to save delivery assignments");
+                  res.json({
+                    updated: itemIds.length,
+                    DeliveryStatus: resetNewDeliveryStatus ? 1 : Number(deliveryRow.Status),
+                  });
+                });
+              };
 
-          const placeholders = itemIds.map(() => "?").join(",");
-          db.all(
-            `SELECT oi.OrderItemId, oi.DeliveryId, d.Status AS DeliveryStatus
-             FROM OrderItem oi
-             LEFT JOIN Delivery d ON d.Id = oi.DeliveryId
-             WHERE oi.OrderId = ? AND oi.OrderItemId IN (${placeholders})`,
-            [orderId, ...itemIds],
-            (itemsError, rows) => {
-              if (itemsError) return rollback(500, "Unable to validate order items");
-              if (rows.length !== itemIds.length) {
-                return rollback(400, "One or more selected items do not belong to this order");
-              }
-              if (rows.some((row) => row.DeliveryId || Number(row.DeliveryStatus) === 3)) {
-                return rollback(409, "Items already assigned to a delivery cannot be reassigned");
-              }
-              assignItems();
+              const saveItems = () => {
+                if (!itemIds.length) return finish();
+
+                const placeholders = itemIds.map(() => "?").join(",");
+                db.run(
+                  `UPDATE OrderItem SET DeliveryId = ? WHERE OrderId = ? AND OrderItemId IN (${placeholders})`,
+                  [deliveryId, orderId, ...itemIds],
+                  (assignError) => {
+                    if (assignError) return rollback(500, "Unable to assign selected order items");
+                    finish();
+                  }
+                );
+              };
+
+              const assignItems = () => {
+                if (!resetNewDeliveryStatus) return saveItems();
+
+                db.run("UPDATE Delivery SET Status = 1 WHERE Id = ? AND Status = 3", [deliveryId], function (statusError) {
+                  if (statusError) return rollback(500, "Unable to update delivery status");
+                  if (!this.changes) return rollback(409, "Delivery status changed before items could be assigned");
+                  saveItems();
+                });
+              };
+
+              if (!itemIds.length) return assignItems();
+
+              const placeholders = itemIds.map(() => "?").join(",");
+              db.all(
+                `SELECT oi.OrderItemId, oi.DeliveryId, d.Status AS DeliveryStatus
+                 FROM OrderItem oi
+                 LEFT JOIN Delivery d ON d.Id = oi.DeliveryId
+                 WHERE oi.OrderId = ? AND oi.OrderItemId IN (${placeholders})`,
+                [orderId, ...itemIds],
+                (itemsError, rows) => {
+                  if (itemsError) return rollback(500, "Unable to validate order items");
+                  if (rows.length !== itemIds.length) {
+                    return rollback(400, "One or more selected items do not belong to this order");
+                  }
+                  if (rows.some((row) => row.DeliveryId || Number(row.DeliveryStatus) === 3)) {
+                    return rollback(409, "Items already assigned to a delivery cannot be reassigned");
+                  }
+                  assignItems();
+                }
+              );
             }
           );
         });

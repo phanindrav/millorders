@@ -62,7 +62,7 @@ function getTodayDate() {
   return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 }
 
-function OrderItemsManager({ order, open, onClose, onRefresh }) {
+function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) {
   const [items, setItems] = useState([]);
   const [catalog, setCatalog] = useState([]);
   const [statuses, setStatuses] = useState(defaultStatuses);
@@ -84,6 +84,9 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
   const [deliveries, setDeliveries] = useState([]);
   const [selectedDeliveryId, setSelectedDeliveryId] = useState('');
   const [selectedDeliveryItemIds, setSelectedDeliveryItemIds] = useState([]);
+  const [addVehicleDialogOpen, setAddVehicleDialogOpen] = useState(false);
+  const [newVehicleNumber, setNewVehicleNumber] = useState('');
+  const [creatingVehicle, setCreatingVehicle] = useState(false);
   const [loadingDeliveries, setLoadingDeliveries] = useState(false);
   const [savingDeliveryItems, setSavingDeliveryItems] = useState(false);
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
@@ -138,9 +141,9 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
     if (open) {
       loadCatalog();
       loadItems();
-      setActiveTab(0);
+      setActiveTab(initialTab);
     }
-  }, [open, order?.OrderId]);
+  }, [open, order?.OrderId, initialTab]);
 
   useEffect(() => {
     if (!open || activeTab !== 1 || !deliveryDate) return undefined;
@@ -211,7 +214,7 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
     maximumFractionDigits: 2,
   });
   const selectedDelivery = deliveries.find((delivery) => String(delivery.Id) === String(selectedDeliveryId));
-  const selectedDeliveryIsComplete = Number(selectedDelivery?.Status) === 3;
+  const selectedDeliveryIsComplete = Number(selectedDelivery?.Status) === 3 && Boolean(selectedDelivery?.HasAssignedItems);
   const toBeDeliveredItems = items.filter((item) => !item.DeliveryId && Number(item.DeliveryStatus) !== 3);
   const deliveryAssignedItems = items.filter((item) => Boolean(item.DeliveryId) || Number(item.DeliveryStatus) === 3);
 
@@ -362,6 +365,44 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
     );
   };
 
+  const handleCreateVehicle = async (event) => {
+    event.preventDefault();
+    const VehicleNumber = newVehicleNumber.trim();
+    if (!deliveryDate || !VehicleNumber) return;
+
+    setCreatingVehicle(true);
+    try {
+      const response = await fetch(`${apiBase}/api/deliveries`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ DeliveryDate: deliveryDate, VehicleNumber, Status: 3 }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Unable to add vehicle.');
+      if (!data.Id) throw new Error('Vehicle was created but its ID was not returned.');
+
+      const newDelivery = {
+        Id: data.Id,
+        DeliveryDate: deliveryDate,
+        VehicleNumber,
+        Status: 3,
+        HasAssignedItems: 0,
+      };
+      setDeliveries((currentDeliveries) => [
+        newDelivery,
+        ...currentDeliveries.filter((delivery) => String(delivery.Id) !== String(data.Id)),
+      ]);
+      setSelectedDeliveryId(String(data.Id));
+      setAddVehicleDialogOpen(false);
+      setNewVehicleNumber('');
+      setSnackbar({ open: true, message: 'Vehicle added for this delivery date.', severity: 'success' });
+    } catch (error) {
+      setSnackbar({ open: true, message: error.message || 'Unable to add vehicle.', severity: 'error' });
+    } finally {
+      setCreatingVehicle(false);
+    }
+  };
+
   const handleSaveDeliveryItems = async () => {
     if (!order?.OrderId || !selectedDeliveryId) return;
     if (selectedDeliveryIsComplete) {
@@ -390,11 +431,16 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
             DeliveryId: selectedDelivery.Id,
             DeliveryDate: selectedDelivery.DeliveryDate,
             VehicleNumber: selectedDelivery.VehicleNumber,
-            DeliveryStatus: selectedDelivery.Status,
+            DeliveryStatus: data.DeliveryStatus,
           };
         }
         return item;
       }));
+      setDeliveries((currentDeliveries) => currentDeliveries.map((delivery) => (
+        String(delivery.Id) === String(selectedDelivery.Id)
+          ? { ...delivery, Status: data.DeliveryStatus, HasAssignedItems: data.updated ? 1 : delivery.HasAssignedItems }
+          : delivery
+      )));
       setSelectedDeliveryItemIds([]);
       setSnackbar({
         open: true,
@@ -671,7 +717,16 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
           )}
           {activeTab === 1 && (
             <Stack spacing={2}>
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <Box
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: { xs: '1fr', sm: 'minmax(160px, 190px) minmax(180px, 240px) auto' },
+                  gap: 1.5,
+                  alignItems: 'center',
+                  width: '100%',
+                  maxWidth: 680,
+                }}
+              >
                 <TextField
                   label="Delivery date"
                   type="date"
@@ -686,9 +741,8 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
                   }}
                   InputLabelProps={{ shrink: true }}
                   required
-                  fullWidth
                 />
-                <FormControl fullWidth disabled={!deliveryDate || loadingDeliveries}>
+                <FormControl disabled={!deliveryDate || loadingDeliveries}>
                   <InputLabel id="order-delivery-vehicle-label">Vehicle</InputLabel>
                   <Select
                     labelId="order-delivery-vehicle-label"
@@ -698,12 +752,24 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
                   >
                     {deliveries.map((delivery) => (
                       <MenuItem key={delivery.Id} value={String(delivery.Id)}>
-                        {delivery.VehicleNumber} - {delivery.Status === 1 ? 'Loading' : delivery.Status === 2 ? 'Transport' : 'Delivered'}
+                        {delivery.VehicleNumber}
                       </MenuItem>
                     ))}
                   </Select>
                 </FormControl>
-              </Stack>
+                <Button
+                  variant="outlined"
+                  startIcon={<AddCircleOutlineRoundedIcon />}
+                  onClick={() => {
+                    setNewVehicleNumber('');
+                    setAddVehicleDialogOpen(true);
+                  }}
+                  disabled={!deliveryDate || loadingDeliveries || creatingVehicle}
+                  sx={{ minHeight: 56, whiteSpace: 'nowrap', justifySelf: { xs: 'stretch', sm: 'start' } }}
+                >
+                  Add vehicle
+                </Button>
+              </Box>
 
               {loadingDeliveries && (
                 <Stack direction="row" spacing={1} alignItems="center">
@@ -836,6 +902,44 @@ function OrderItemsManager({ order, open, onClose, onRefresh }) {
         <DialogActions>
           <Button onClick={onClose}>Close</Button>
         </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={addVehicleDialogOpen}
+        onClose={() => !creatingVehicle && setAddVehicleDialogOpen(false)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <Box component="form" onSubmit={handleCreateVehicle}>
+          <DialogTitle>Add vehicle</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ pt: 1 }}>
+              <TextField
+                label="Delivery date"
+                type="date"
+                value={deliveryDate}
+                InputLabelProps={{ shrink: true }}
+                InputProps={{ readOnly: true }}
+                fullWidth
+              />
+              <TextField
+                autoFocus
+                label="Vehicle number"
+                value={newVehicleNumber}
+                onChange={(event) => setNewVehicleNumber(event.target.value)}
+                required
+                fullWidth
+                disabled={creatingVehicle}
+              />
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setAddVehicleDialogOpen(false)} disabled={creatingVehicle}>Cancel</Button>
+            <Button type="submit" variant="contained" disabled={creatingVehicle || !newVehicleNumber.trim()}>
+              {creatingVehicle ? 'Adding…' : 'Add vehicle'}
+            </Button>
+          </DialogActions>
+        </Box>
       </Dialog>
 
       <Dialog

@@ -22,6 +22,7 @@ import {
 } from '@mui/material';
 import AddCircleOutlineRoundedIcon from '@mui/icons-material/AddCircleOutlineRounded';
 import Inventory2RoundedIcon from '@mui/icons-material/Inventory2Rounded';
+import LocalShippingRoundedIcon from '@mui/icons-material/LocalShippingRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import EditRoundedIcon from '@mui/icons-material/EditRounded';
 import DataTable from './DataTable';
@@ -67,6 +68,7 @@ function OrdersPanel({ agents = [], agentSummary = [], initialAgentId = '' }) {
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
   const [itemsDialogOpen, setItemsDialogOpen] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState(null);
+  const [itemsInitialTab, setItemsInitialTab] = useState(0);
   const [createShopDialogOpen, setCreateShopDialogOpen] = useState(false);
   const [shopForm, setShopForm] = useState({ ShopName: '', Place: '', Address: '', PhoneNumber: '', GST: '', AgentId: '' });
   const [shopsLoading, setShopsLoading] = useState(false);
@@ -272,6 +274,7 @@ function OrdersPanel({ agents = [], agentSummary = [], initialAgentId = '' }) {
       };
 
       setSelectedOrder(newOrder);
+      setItemsInitialTab(0);
       setItemsDialogOpen(true);
       setOrderDate(getTodayString());
       await loadOrders(selectedAgentId);
@@ -335,8 +338,9 @@ function OrdersPanel({ agents = [], agentSummary = [], initialAgentId = '' }) {
     }
   };
 
-  const openItemsDialog = (order) => {
+  const openItemsDialog = (order, initialTab = 0) => {
     setSelectedOrder(order);
+    setItemsInitialTab(initialTab);
     setItemsDialogOpen(true);
   };
 
@@ -360,6 +364,11 @@ function OrdersPanel({ agents = [], agentSummary = [], initialAgentId = '' }) {
       <Stack direction="row" spacing={1}>
         <Tooltip title="Manage order items">
           <Button size="small" variant="outlined" color="primary" onClick={() => openItemsDialog(order)} startIcon={<Inventory2RoundedIcon />}>
+          </Button>
+        </Tooltip>
+        <Tooltip title="Assign delivery">
+          <Button size="small" variant="outlined" color="primary" onClick={() => openItemsDialog(order, 1)} aria-label={`Assign delivery for order ${order.OrderId}`}>
+            <LocalShippingRoundedIcon fontSize="small" />
           </Button>
         </Tooltip>
         <Tooltip title="Change shop or agent">
@@ -534,6 +543,7 @@ function OrdersPanel({ agents = [], agentSummary = [], initialAgentId = '' }) {
         open={itemsDialogOpen}
         onClose={() => setItemsDialogOpen(false)}
         onRefresh={() => loadOrders(selectedAgentId)}
+        initialTab={itemsInitialTab}
       />
 
       <Dialog open={createShopDialogOpen} onClose={() => setCreateShopDialogOpen(false)} maxWidth="sm" fullWidth>

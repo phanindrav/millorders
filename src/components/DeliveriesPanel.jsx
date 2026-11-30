@@ -53,7 +53,7 @@ function DeliveriesPanel() {
   const [notice, setNotice] = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingDelivery, setEditingDelivery] = useState(null);
-  const [form, setForm] = useState({ DeliveryDate: selectedDate, VehicleNumber: '', Status: 1 });
+  const [form, setForm] = useState({ DeliveryDate: selectedDate, VehicleNumber: '', Status: 3 });
 
   const getAuthHeaders = () => {
     const token = localStorage.getItem('jwtToken');
@@ -96,7 +96,7 @@ function DeliveriesPanel() {
 
   const openCreateDialog = () => {
     setEditingDelivery(null);
-    setForm({ DeliveryDate: selectedDate, VehicleNumber: '', Status: 1 });
+    setForm({ DeliveryDate: selectedDate, VehicleNumber: '', Status: 3 });
     setError('');
     setDialogOpen(true);
   };
@@ -125,7 +125,7 @@ function DeliveriesPanel() {
           body: JSON.stringify({
             DeliveryDate: form.DeliveryDate,
             VehicleNumber: form.VehicleNumber.trim(),
-            Status: Number(form.Status),
+            Status: editingDelivery ? Number(form.Status) : 3,
           }),
         }
       );
@@ -290,21 +290,23 @@ function DeliveriesPanel() {
                 fullWidth
                 autoFocus
               />
-              <FormControl fullWidth required>
-                <InputLabel id="delivery-status-label">Status</InputLabel>
-                <Select
-                  labelId="delivery-status-label"
-                  label="Status"
-                  value={form.Status}
-                  onChange={(event) => setForm((current) => ({ ...current, Status: event.target.value }))}
-                >
-                  {deliveryStatuses.map((status) => (
-                    <MenuItem key={status.value} value={status.value}>
-                      {status.value} - {status.label}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
+              {editingDelivery && (
+                <FormControl fullWidth required>
+                  <InputLabel id="delivery-status-label">Status</InputLabel>
+                  <Select
+                    labelId="delivery-status-label"
+                    label="Status"
+                    value={form.Status}
+                    onChange={(event) => setForm((current) => ({ ...current, Status: event.target.value }))}
+                  >
+                    {deliveryStatuses.map((status) => (
+                      <MenuItem key={status.value} value={status.value}>
+                        {status.value} - {status.label}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              )}
             </Stack>
           </Box>
         </DialogContent>
