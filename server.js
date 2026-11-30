@@ -1196,6 +1196,78 @@ app.put("/api/orders/:orderId/items/delivery", authenticateToken, (req, res) => 
   });
 });
 
+app.put("/api/orders/:orderId/items/delivery/unassign", authenticateToken, (req, res) => {
+  const orderId = Number(req.params.orderId);
+  const requestedItemIds = req.body?.OrderItemIds;
+
+  if (!Number.isSafeInteger(orderId) || orderId < 1) {
+    return res.status(400).json({ error: "A valid order Id is required" });
+  }
+  if (!Array.isArray(requestedItemIds) || requestedItemIds.length === 0) {
+    return res.status(400).json({ error: "OrderItemIds must be a non-empty array" });
+  }
+
+  const itemIds = requestedItemIds.map(Number);
+  if (itemIds.some((id) => !Number.isSafeInteger(id) || id < 1) ||
+      new Set(itemIds).size !== itemIds.length) {
+    return res.status(400).json({ error: "OrderItemIds must contain unique positive integers" });
+  }
+
+  const rollback = (status, message) => {
+    db.run("ROLLBACK", (rollbackError) => {
+      if (rollbackError) console.error("Error rolling back delivery item removal:", rollbackError.message);
+      res.status(status).json({ error: message });
+    });
+  };
+
+  db.serialize(() => {
+    db.run("BEGIN IMMEDIATE", (beginError) => {
+      if (beginError) return res.status(500).json({ error: "Unable to begin delivery item update" });
+
+      db.get("SELECT OrderId FROM Orders WHERE OrderId = ?", [orderId], (orderError, order) => {
+        if (orderError) return rollback(500, "Unable to validate order");
+        if (!order) return rollback(404, "Order not found");
+
+        const placeholders = itemIds.map(() => "?").join(",");
+        db.all(
+          `SELECT OrderItemId, DeliveryId
+           FROM OrderItem
+           WHERE OrderId = ? AND OrderItemId IN (${placeholders})`,
+          [orderId, ...itemIds],
+          (itemsError, rows) => {
+            if (itemsError) return rollback(500, "Unable to validate selected order items");
+            if (rows.length !== itemIds.length) {
+              return rollback(400, "One or more selected items do not belong to this order");
+            }
+            if (rows.some((row) => !row.DeliveryId)) {
+              return rollback(409, "One or more selected items are no longer assigned to a delivery");
+            }
+
+            db.run(
+              `UPDATE OrderItem
+               SET DeliveryId = NULL
+               WHERE OrderId = ? AND OrderItemId IN (${placeholders}) AND DeliveryId IS NOT NULL`,
+              [orderId, ...itemIds],
+              function (updateError) {
+                if (updateError) return rollback(500, "Unable to mark selected items as not delivered");
+                if (this.changes !== itemIds.length) {
+                  return rollback(409, "Selected item assignments changed before they could be updated");
+                }
+
+                const updated = this.changes;
+                db.run("COMMIT", (commitError) => {
+                  if (commitError) return rollback(500, "Unable to save delivery item changes");
+                  res.json({ updated });
+                });
+              }
+            );
+          }
+        );
+      });
+    });
+  });
+});
+
 app.get("/api/orders/:orderId/items", authenticateToken, (req, res) => {
   const orderId = Number(req.params.orderId);
   if (!Number.isSafeInteger(orderId) || orderId < 1) {

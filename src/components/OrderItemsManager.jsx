@@ -84,6 +84,8 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
   const [deliveries, setDeliveries] = useState([]);
   const [selectedDeliveryId, setSelectedDeliveryId] = useState('');
   const [selectedDeliveryItemIds, setSelectedDeliveryItemIds] = useState([]);
+  const [selectedDeliveredItemIds, setSelectedDeliveredItemIds] = useState([]);
+  const [markingItemsNotDelivered, setMarkingItemsNotDelivered] = useState(false);
   const [addVehicleDialogOpen, setAddVehicleDialogOpen] = useState(false);
   const [newVehicleNumber, setNewVehicleNumber] = useState('');
   const [creatingVehicle, setCreatingVehicle] = useState(false);
@@ -127,6 +129,11 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
       setSelectedItemIds((selectedIds) => selectedIds.filter((id) =>
         orderItems.some((item) =>
           String(item.OrderItemId) === String(id) && !item.DeliveryId
+        )
+      ));
+      setSelectedDeliveredItemIds((selectedIds) => selectedIds.filter((id) =>
+        orderItems.some((item) =>
+          String(item.OrderItemId) === String(id) && (item.DeliveryId || Number(item.DeliveryStatus) === 3)
         )
       ));
     } catch (error) {
@@ -185,8 +192,8 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
   }, [open, activeTab, deliveryDate]);
 
   useEffect(() => {
-    setSelectedDeliveryItemIds([]);
-  }, [order?.OrderId, selectedDeliveryId]);
+    setSelectedDeliveredItemIds([]);
+  }, [order?.OrderId]);
 
   useEffect(() => {
     if (open && itemInputRef.current) {
@@ -217,6 +224,10 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
   const selectedDeliveryIsComplete = Number(selectedDelivery?.Status) === 3 && Boolean(selectedDelivery?.HasAssignedItems);
   const toBeDeliveredItems = items.filter((item) => !item.DeliveryId && Number(item.DeliveryStatus) !== 3);
   const deliveryAssignedItems = items.filter((item) => Boolean(item.DeliveryId) || Number(item.DeliveryStatus) === 3);
+
+  useEffect(() => {
+    setSelectedDeliveryItemIds(toBeDeliveredItems.map((item) => item.OrderItemId));
+  }, [order?.OrderId, selectedDeliveryId, items]);
 
   const resetForm = () => {
     setSelectedItem(null);
@@ -363,6 +374,50 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
         ? selectedIds.filter((id) => String(id) !== String(itemId))
         : [...selectedIds, itemId]
     );
+  };
+
+  const toggleDeliveredItemSelection = (itemId) => {
+    setSelectedDeliveredItemIds((selectedIds) =>
+      selectedIds.some((id) => String(id) === String(itemId))
+        ? selectedIds.filter((id) => String(id) !== String(itemId))
+        : [...selectedIds, itemId]
+    );
+  };
+
+  const handleSelectAllDeliveredItems = (event) => {
+    setSelectedDeliveredItemIds(
+      event.target.checked ? deliveryAssignedItems.map((item) => item.OrderItemId) : []
+    );
+  };
+
+  const handleMarkItemsNotDelivered = async () => {
+    if (!order?.OrderId || !selectedDeliveredItemIds.length) return;
+    const itemCount = selectedDeliveredItemIds.length;
+    if (!window.confirm(`Mark ${itemCount} selected item${itemCount === 1 ? '' : 's'} as not delivered?`)) return;
+
+    setMarkingItemsNotDelivered(true);
+    try {
+      const response = await fetch(`${apiBase}/api/orders/${order.OrderId}/items/delivery/unassign`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ OrderItemIds: selectedDeliveredItemIds.map(Number) }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to mark items as not delivered.');
+
+      await loadItems();
+      if (onRefresh) await onRefresh();
+      setSelectedDeliveredItemIds([]);
+      setSnackbar({
+        open: true,
+        message: `${data.updated} item${data.updated === 1 ? '' : 's'} marked as not delivered.`,
+        severity: 'success',
+      });
+    } catch (error) {
+      setSnackbar({ open: true, message: error.message || 'Unable to mark items as not delivered.', severity: 'error' });
+    } finally {
+      setMarkingItemsNotDelivered(false);
+    }
   };
 
   const handleCreateVehicle = async (event) => {
@@ -790,13 +845,15 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
                           : 'Items remain visible with their current delivery details.'}
                       </Typography>
                     </Box>
-                    <Button
-                      variant="contained"
-                      onClick={handleSaveDeliveryItems}
-                      disabled={!selectedDeliveryId || selectedDeliveryIsComplete || savingDeliveryItems || loading || !items.length}
-                    >
-                      {savingDeliveryItems ? 'Saving…' : `Save selection (${selectedDeliveryItemIds.length})`}
-                    </Button>
+                    {toBeDeliveredItems.length > 0 && (
+                      <Button
+                        variant="contained"
+                        onClick={handleSaveDeliveryItems}
+                        disabled={!selectedDeliveryId || selectedDeliveryIsComplete || savingDeliveryItems || loading}
+                      >
+                        {savingDeliveryItems ? 'Saving…' : `Save selection (${selectedDeliveryItemIds.length})`}
+                      </Button>
+                    )}
                   </Stack>
                   {selectedDeliveryIsComplete && (
                     <Alert severity="info" sx={{ mb: 2 }}>This vehicle is delivered. Its item assignments cannot be changed.</Alert>
@@ -852,7 +909,19 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
                     </TableContainer>
                   )}
                   <Box>
-                    <Typography variant="h6" fontWeight={700} sx={{ mb: 1 }}>Delivered</Typography>
+                    <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} sx={{ mb: 1 }}>
+                      <Typography variant="h6" fontWeight={700}>Delivered</Typography>
+                      {deliveryAssignedItems.length > 0 && (
+                        <Button
+                          variant="outlined"
+                          color="warning"
+                          onClick={handleMarkItemsNotDelivered}
+                          disabled={!selectedDeliveredItemIds.length || markingItemsNotDelivered}
+                        >
+                          {markingItemsNotDelivered ? 'Updating…' : 'Not delivered'}
+                        </Button>
+                      )}
+                    </Stack>
                     {deliveryAssignedItems.length === 0 ? (
                       <Paper variant="outlined" sx={{ p: 2, textAlign: 'center', color: 'text.secondary' }}>
                         No items have been assigned to a delivery.
@@ -862,6 +931,15 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
                         <Table size="small" stickyHeader sx={{ minWidth: 760 }}>
                           <TableHead>
                             <TableRow>
+                              <TableCell padding="checkbox">
+                                <Checkbox
+                                  checked={deliveryAssignedItems.length > 0 && selectedDeliveredItemIds.length === deliveryAssignedItems.length}
+                                  indeterminate={selectedDeliveredItemIds.length > 0 && selectedDeliveredItemIds.length < deliveryAssignedItems.length}
+                                  onChange={handleSelectAllDeliveredItems}
+                                  disabled={markingItemsNotDelivered}
+                                  inputProps={{ 'aria-label': 'Select all delivered items' }}
+                                />
+                              </TableCell>
                               <TableCell>Item</TableCell>
                               <TableCell align="right">Bags</TableCell>
                               <TableCell align="right">Kgs</TableCell>
@@ -878,8 +956,17 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
                                 2: 'Transport',
                                 3: 'Delivered',
                               }[Number(item.DeliveryStatus)] || 'Delivered';
+                              const isSelected = selectedDeliveredItemIds.some((id) => String(id) === String(item.OrderItemId));
                               return (
                                 <TableRow key={item.OrderItemId}>
+                                  <TableCell padding="checkbox">
+                                    <Checkbox
+                                      checked={isSelected}
+                                      disabled={markingItemsNotDelivered}
+                                      onChange={() => toggleDeliveredItemSelection(item.OrderItemId)}
+                                      inputProps={{ 'aria-label': `Select ${itemLookup[item.ItemId] || `item ${item.OrderItemId}`} as delivered` }}
+                                    />
+                                  </TableCell>
                                   <TableCell>{itemLookup[item.ItemId] || `Item #${item.OrderItemId}`}</TableCell>
                                   <TableCell align="right">{item.Bags}</TableCell>
                                   <TableCell align="right">{item.Kgs}</TableCell>
