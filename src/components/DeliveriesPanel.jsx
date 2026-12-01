@@ -6,7 +6,6 @@ import {
   Button,
   Card,
   CardContent,
-  Chip,
   CircularProgress,
   Dialog,
   DialogActions,
@@ -53,6 +52,13 @@ function shiftDate(dateString, days) {
   const shiftedMonth = String(date.getMonth() + 1).padStart(2, '0');
   const shiftedDay = String(date.getDate()).padStart(2, '0');
   return `${date.getFullYear()}-${shiftedMonth}-${shiftedDay}`;
+}
+
+function formatNumber(value) {
+  return Number(value || 0).toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 }
 
 function DeliveriesPanel() {
@@ -253,7 +259,10 @@ function DeliveriesPanel() {
                 <TableHead>
                   <TableRow>
                     <TableCell>Vehicle number</TableCell>
-                    <TableCell>Status</TableCell>
+                    <TableCell>Bags / quintals by kg</TableCell>
+                    <TableCell>Rice / brand item totals</TableCell>
+                    <TableCell align="right">Total quintals</TableCell>
+                    <TableCell align="right">Total amount</TableCell>
                     <TableCell align="right">Actions</TableCell>
                   </TableRow>
                 </TableHead>
@@ -262,12 +271,22 @@ function DeliveriesPanel() {
                     <TableRow key={delivery.Id} hover>
                       <TableCell>{delivery.VehicleNumber}</TableCell>
                       <TableCell>
-                        <Chip
-                          size="small"
-                          label={deliveryStatuses.find((status) => status.value === Number(delivery.Status))?.label || `Status ${delivery.Status}`}
-                          color={Number(delivery.Status) === 3 ? 'success' : Number(delivery.Status) === 2 ? 'info' : 'warning'}
-                        />
+                        {delivery.BagsByKgs?.length ? delivery.BagsByKgs.map((summary) => (
+                          <Box key={`${delivery.Id}-${summary.Kgs}`}>
+                            {summary.Kgs ?? '—'} kg: {summary.Bags} bags / {formatNumber(summary.Quintals)} Qtls
+                          </Box>
+                        )) : '—'}
                       </TableCell>
+                      <TableCell>
+                        {delivery.Items?.length ? delivery.Items.map((item) => (
+                          <Box key={`${delivery.Id}-${item.ItemId}-${item.Kgs}`}>
+                            {item.ItemName || '—'} • {item.Brand || '—'} ({formatNumber(item.Kgs)} kg):
+                            {' '}{item.Bags} bags, {formatNumber(item.TotalKgs)} kg, {formatNumber(item.Quintals)} Qtls
+                          </Box>
+                        )) : '—'}
+                      </TableCell>
+                      <TableCell align="right">{formatNumber(delivery.TotalQuintals)}</TableCell>
+                      <TableCell align="right">₹{formatNumber(delivery.TotalAmount)}</TableCell>
                       <TableCell align="right">
                         <Button
                           size="small"
@@ -276,19 +295,21 @@ function DeliveriesPanel() {
                         >
                           Edit
                         </Button>
-                        <Button
-                          size="small"
-                          color="error"
-                          startIcon={<DeleteOutlineRoundedIcon />}
-                          onClick={() => handleDelete(delivery)}
-                        >
-                          Delete
-                        </Button>
+                        {!delivery.HasAssignedItems ? (
+                          <Button
+                            size="small"
+                            color="error"
+                            startIcon={<DeleteOutlineRoundedIcon />}
+                            onClick={() => handleDelete(delivery)}
+                          >
+                            Delete
+                          </Button>
+                        ) : null}
                       </TableCell>
                     </TableRow>
                   )) : (
                     <TableRow>
-                      <TableCell colSpan={3} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                      <TableCell colSpan={6} align="center" sx={{ py: 4, color: 'text.secondary' }}>
                         No vehicles found for this date.
                       </TableCell>
                     </TableRow>

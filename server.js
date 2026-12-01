@@ -999,14 +999,77 @@ app.get("/api/deliveries", authenticateToken, (req, res) => {
 
   db.all(
     `SELECT d.Id, d.DeliveryDate, d.VehicleNumber, d.Status,
-            EXISTS (SELECT 1 FROM OrderItem oi WHERE oi.DeliveryId = d.Id) AS HasAssignedItems
+            EXISTS (SELECT 1 FROM OrderItem oi WHERE oi.DeliveryId = d.Id) AS HasAssignedItems,
+            COALESCE((
+              SELECT ROUND(SUM(oi.Bags * oi.Kgs) / 100.0, 2)
+              FROM OrderItem oi
+              WHERE oi.DeliveryId = d.Id
+            ), 0) AS TotalQuintals,
+            COALESCE((
+              SELECT ROUND(SUM((oi.Bags * oi.Kgs / 100.0) * oi.Rate), 2)
+              FROM OrderItem oi
+              WHERE oi.DeliveryId = d.Id
+            ), 0) AS TotalAmount
      FROM Delivery d
      WHERE d.DeliveryDate = ?
      ORDER BY d.Id DESC`,
     [date],
     (err, rows) => {
       if (err) return res.status(500).json({ error: err.message });
-      res.json(rows);
+      db.all(
+        `SELECT oi.DeliveryId, oi.ItemId, r.RiceType AS ItemName, b.BrandName AS Brand,
+                oi.Kgs, SUM(oi.Bags) AS Bags,
+                ROUND(SUM(oi.Bags * oi.Kgs), 2) AS TotalKgs,
+                ROUND(SUM(oi.Bags * oi.Kgs) / 100.0, 2) AS Quintals
+         FROM OrderItem oi
+         INNER JOIN Delivery d ON d.Id = oi.DeliveryId
+         LEFT JOIN Item i ON i.ItemId = oi.ItemId
+         LEFT JOIN Rice r ON r.RiceId = i.RiceId
+         LEFT JOIN Brand b ON b.BrandId = i.BrandId
+         WHERE d.DeliveryDate = ?
+         GROUP BY oi.DeliveryId, oi.ItemId, oi.Kgs
+         ORDER BY oi.DeliveryId, r.RiceType, b.BrandName, oi.Kgs`,
+        [date],
+        (summaryError, summaryRows) => {
+          if (summaryError) return res.status(500).json({ error: summaryError.message });
+
+          const summariesByDelivery = new Map();
+          (summaryRows || []).forEach((summary) => {
+            const deliverySummaries = summariesByDelivery.get(summary.DeliveryId) || {
+              BagsByKgs: new Map(),
+              Items: [],
+            };
+            const kgsKey = summary.Kgs == null ? '—' : String(summary.Kgs);
+            const kgsSummary = deliverySummaries.BagsByKgs.get(kgsKey) || {
+              Kgs: summary.Kgs,
+              Bags: 0,
+              Quintals: 0,
+            };
+            kgsSummary.Bags += Number(summary.Bags) || 0;
+            kgsSummary.Quintals += Number(summary.Quintals) || 0;
+            deliverySummaries.BagsByKgs.set(kgsKey, kgsSummary);
+            deliverySummaries.Items.push({
+              ItemId: summary.ItemId,
+              ItemName: summary.ItemName,
+              Brand: summary.Brand,
+              Kgs: summary.Kgs,
+              Bags: summary.Bags,
+              TotalKgs: summary.TotalKgs,
+              Quintals: summary.Quintals,
+            });
+            summariesByDelivery.set(summary.DeliveryId, deliverySummaries);
+          });
+
+          res.json((rows || []).map((delivery) => {
+            const summary = summariesByDelivery.get(delivery.Id);
+            return {
+              ...delivery,
+              BagsByKgs: summary ? Array.from(summary.BagsByKgs.values()) : [],
+              Items: summary ? summary.Items : [],
+            };
+          }));
+        }
+      );
     }
   );
 });
