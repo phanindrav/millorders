@@ -1,10 +1,8 @@
 const express = require("express");
-const bodyParser = require("body-parser");
 const cors = require("cors");
 const crypto = require("crypto");
 const db = require("./database");
 const path = require("path");
-const { group } = require("console");
 
 const app = express();
 const PORT = 3000;
@@ -12,13 +10,7 @@ const JWT_SECRET = process.env.JWT_SECRET || "rice-mill-secret";
 
 app.use(cors());
 app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname, "dist")));
-app.use(express.static(path.join(__dirname, "public")));
-
-// EJS setup
-app.set("view engine", "ejs");
-app.set("views", path.join(__dirname, "views"));
 
 function base64UrlEncode(value) {
   return Buffer.from(value).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
@@ -98,20 +90,6 @@ const createUsersTable = () => {
 createUsersTable();
 ensureAdminUser();
 
-/**
- * FRONTEND ROUTES
- */
-// app.get("/", (req, res) => {
-//   res.render("dashboard");
-// });
-// app.get("/partials/agent", (req, res) => res.render("partials/agent"));
-// app.get("/partials/shop", (req, res) => res.render("partials/shop"));
-// app.get("/partials/item", (req, res) => res.render("partials/item"));
-
-/**
- * Utility: Generic CRUD functions
- */
-
 /* ---------- API: AGENTS ---------- */
 app.post("/api/auth/login", (req, res) => {
   const { username, password } = req.body;
@@ -182,7 +160,7 @@ app.get('/api/reports/agent-summary/:agentId', authenticateToken, (req, res) => 
     LEFT JOIN Rice r ON r.RiceId = i.RiceId
     LEFT JOIN Brand b ON b.BrandId = i.BrandId
     LEFT JOIN Status st ON st.StatusId = oi.StatusId
-    WHERE st.StatusId IN (1,2) AND o.DeliveryDate IS NULL
+    WHERE oi.DeliveryID IS NULL
     ${!isAll ? 'AND s.AgentId = ?' : ''}
     ORDER BY a.AgentName, a.AgentId, o.Date, o.OrderId, r.Odr, b.Odr, oi.Kgs
   `;
@@ -211,7 +189,7 @@ app.get('/api/reports/item-summary/:agentId', authenticateToken, (req, res) => {
     LEFT JOIN Rice r ON r.RiceId = i.RiceId
     LEFT JOIN Brand b ON b.BrandId = i.BrandId
     LEFT JOIN Status st ON st.StatusId = oi.StatusId
-    WHERE st.StatusId IN (1,2) AND o.DeliveryDate IS NULL
+    WHERE oi.DeliveryID IS NULL
     ${!isAll ? 'AND s.AgentId = ?' : ''}
     GROUP BY r.RiceId, b.BrandId
     ORDER BY Quintals DESC, r.RiceType, b.BrandName
@@ -230,7 +208,7 @@ app.get('/api/reports/item-summary/:agentId', authenticateToken, (req, res) => {
     LEFT JOIN Rice r ON r.RiceId = i.RiceId
     LEFT JOIN Brand b ON b.BrandId = i.BrandId
     LEFT JOIN Status st ON st.StatusId = oi.StatusId
-    WHERE st.StatusId IN (1,2) AND o.DeliveryDate IS NULL
+    WHERE oi.DeliveryID IS NULL
     ${!isAll ? 'AND s.AgentId = ?' : ''}
     GROUP BY r.RiceId, b.BrandId, oi.Kgs
     ORDER BY r.RiceType, b.BrandName, oi.Kgs
@@ -249,7 +227,10 @@ app.get('/api/reports/daily-report/:date', authenticateToken, (req, res) => {
   const { date } = req.params;
 
   const sql = `
-    SELECT  
+    SELECT
+      d.Id AS DeliveryId,
+      d.DeliveryDate,
+      d.VehicleNumber,
       a.AgentId, 
       a.AgentName, 
       s.ShopName, 
@@ -269,15 +250,16 @@ app.get('/api/reports/daily-report/:date', authenticateToken, (req, res) => {
     FROM Orders o 
     LEFT JOIN Shop s ON o.ShopId = s.ShopId 
     LEFT JOIN Agent a ON s.AgentId = a.AgentId 
-    LEFT JOIN OrderItem oi ON o.OrderId = oi.OrderId 
+    LEFT JOIN OrderItem oi ON o.OrderId = oi.OrderId
+    LEFT JOIN Delivery d ON oi.DeliveryId = d.Id 
     LEFT JOIN Item i ON i.ItemId = oi.ItemId 
     LEFT JOIN Rice r ON r.RiceId = i.RiceId 
     LEFT JOIN "Type" t ON t.Id = r.TypeId 
     LEFT JOIN Brand b ON b.BrandId = i.BrandId 
     LEFT JOIN Status st ON st.StatusId = oi.StatusId 
-    WHERE o.DeliveryDate IS NOT NULL 
-      AND o.DeliveryDate = ? 
-    ORDER BY a.AgentName, o.OrderId, s.ShopId
+    WHERE d.Id IS NOT NULL 
+      AND d.DeliveryDate = ? 
+    ORDER BY d.VehicleNumber, d.Id, a.AgentName, o.OrderId, s.ShopId
   `;
 
   db.all(sql, [date], (err, rows) => {
@@ -415,7 +397,7 @@ app.get('/api/reports/check-report/', authenticateToken, (req, res) => {
     LEFT JOIN Rice r ON r.RiceId = i.RiceId
     LEFT JOIN Brand b ON b.BrandId = i.BrandId
     LEFT JOIN Status st ON st.StatusId = oi.StatusId
-    WHERE  st.StatusId IN (1,2) AND o.DeliveryDate IS NULL
+    WHERE oi.DeliveryID IS NULL
     ORDER BY o.OrderId, s.ShopId
   `;
  
@@ -469,12 +451,9 @@ app.get("/api/ricesummary", (req, res) => {
               ROUND(SUM(oi.Bags * oi.Kgs) / 100.0, 2) AS Quintals
             FROM Orders o
             LEFT JOIN OrderItem oi ON o.OrderId = oi.OrderId
-            LEFT JOIN Shop s ON s.ShopId = o.ShopId
             LEFT JOIN Item i ON i.ItemId = oi.ItemId
-            LEFT JOIN Status st ON st.StatusId = oi.StatusId
             LEFT JOIN Rice r ON r.RiceId = i.RiceId
-            LEFT JOIN Brand b ON b.BrandId = i.BrandId
-            WHERE st.StatusId IN (1,2) AND o.DeliveryDate IS NULL 
+            WHERE oi.deliveryId IS NULL
             GROUP BY i.RiceId
             ORDER BY r.Odr
     `;
@@ -532,7 +511,7 @@ app.get("/api/rice-report/:riceId", (req, res) => {
     LEFT JOIN Rice r ON r.RiceId = i.RiceId
     LEFT JOIN Brand b ON b.BrandId = i.BrandId
     LEFT JOIN Status st ON st.StatusId = oi.StatusId
-    WHERE st.StatusId IN (1,2) AND o.DeliveryDate IS NULL ${filter}
+    WHERE oi.DeliveryID IS NULL ${filter}
     ORDER BY o.Date, o.OrderId, s.ShopId
   `;
 
@@ -580,8 +559,7 @@ app.get("/api/brandsummary", (req, res) => {
         LEFT JOIN Status st ON st.StatusId = oi.StatusId
         LEFT JOIN Rice r ON r.RiceId = i.RiceId
         LEFT JOIN Brand b ON b.BrandId = i.BrandId
-        WHERE st.StatusId IN (1,2)
-          AND o.DeliveryDate IS NULL
+        WHERE oi.DeliveryID IS NULL
         GROUP BY r.RiceId, b.BrandId, oi.Kgs
         ORDER BY r.Odr, b.Odr, oi.Kgs ASC
     `;
@@ -652,8 +630,7 @@ app.get("/api/agentsummary", (req, res) => {
         INNER JOIN Status st ON st.StatusId = oi.StatusId
         INNER JOIN Rice r ON r.RiceId = i.RiceId
         INNER JOIN Brand b ON b.BrandId = i.BrandId
-        WHERE st.StatusId IN (1,2)
-          AND o.DeliveryDate IS NULL
+        WHERE oi.DeliveryID IS NULL
         GROUP BY
             a.AgentId,
             r.RiceId,
@@ -930,15 +907,18 @@ app.patch("/api/items/:id/active", authenticateToken, (req, res) => {
 
 /* ---------- API: SHOPS (JOIN with Agent) ---------- */
 /* LIST with AgentName */
+
 app.get("/api/shops", authenticateToken, (req, res) => {
   const sql = `
-    SELECT s.ShopId, s.ShopName, s.Place, s.Address, s.PhoneNumber, s.GST,
-           s.AgentId, a.AgentName, COUNT(o.OrderId) AS PendingOrders
-    FROM Shop s
-    LEFT JOIN Agent a ON a.AgentId = s.AgentId
-    LEFT JOIN Orders o ON o.ShopId = s.ShopId AND o.DeliveryDate IS NULL
-    GROUP BY s.ShopId
-    ORDER BY s.ShopName
+    SELECT s.ShopId, s.ShopName, s.Place, s.Address, s.PhoneNumber, 
+       s.GST, s.AgentId, a.AgentName, COUNT(o.OrderId) AS PendingOrders
+FROM Shop s
+LEFT JOIN Agent a ON a.AgentId = s.AgentId
+LEFT JOIN Orders o ON o.ShopId = s.ShopId 
+LEFT JOIN OrderItem oi ON o.OrderId = oi.OrderId
+WHERE oi.DeliveryId IS NULL
+GROUP BY s.ShopId
+ORDER BY s.ShopName
   `;
   db.all(sql, [], (err, rows) => {
     if (err) return res.status(400).json({ error: err.message });
@@ -992,6 +972,388 @@ app.delete("/api/shops/:id", authenticateToken, (req, res) => {
   });
 });
 
+function isValidDeliveryDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsedDate = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === value;
+}
+
+function validateDeliveryInput(body = {}, requireStatus = true) {
+  const DeliveryDate = typeof body.DeliveryDate === "string" ? body.DeliveryDate.trim() : "";
+  const VehicleNumber = typeof body.VehicleNumber === "string" ? body.VehicleNumber.trim() : "";
+  const Status = Number(body.Status);
+
+  if (!isValidDeliveryDate(DeliveryDate)) return "A valid DeliveryDate is required";
+  if (!VehicleNumber) return "VehicleNumber is required";
+  if (requireStatus && (!Number.isInteger(Status) || ![1, 2, 3].includes(Status))) {
+    return "Status must be 1 (loading), 2 (transport), or 3 (delivered)";
+  }
+  return null;
+}
+
+app.get("/api/deliveries", authenticateToken, (req, res) => {
+  const { date } = req.query;
+  if (!isValidDeliveryDate(date)) {
+    return res.status(400).json({ error: "A valid date query parameter is required" });
+  }
+
+  db.all(
+    `SELECT d.Id, d.DeliveryDate, d.VehicleNumber, d.Status,
+            EXISTS (SELECT 1 FROM OrderItem oi WHERE oi.DeliveryId = d.Id) AS HasAssignedItems,
+            COALESCE((
+              SELECT ROUND(SUM(oi.Bags * oi.Kgs) / 100.0, 2)
+              FROM OrderItem oi
+              WHERE oi.DeliveryId = d.Id
+            ), 0) AS TotalQuintals,
+            COALESCE((
+              SELECT ROUND(SUM((oi.Bags * oi.Kgs / 100.0) * oi.Rate), 2)
+              FROM OrderItem oi
+              WHERE oi.DeliveryId = d.Id
+            ), 0) AS TotalAmount
+     FROM Delivery d
+     WHERE d.DeliveryDate = ?
+     ORDER BY d.Id DESC`,
+    [date],
+    (err, rows) => {
+      if (err) return res.status(500).json({ error: err.message });
+      db.all(
+        `SELECT oi.DeliveryId, oi.ItemId, r.RiceType AS ItemName, b.BrandName AS Brand,
+                oi.Kgs, SUM(oi.Bags) AS Bags,
+                ROUND(SUM(oi.Bags * oi.Kgs), 2) AS TotalKgs,
+                ROUND(SUM(oi.Bags * oi.Kgs) / 100.0, 2) AS Quintals
+         FROM OrderItem oi
+         INNER JOIN Delivery d ON d.Id = oi.DeliveryId
+         LEFT JOIN Item i ON i.ItemId = oi.ItemId
+         LEFT JOIN Rice r ON r.RiceId = i.RiceId
+         LEFT JOIN Brand b ON b.BrandId = i.BrandId
+         WHERE d.DeliveryDate = ?
+         GROUP BY oi.DeliveryId, oi.ItemId, oi.Kgs
+         ORDER BY oi.DeliveryId, r.RiceType, b.BrandName, oi.Kgs`,
+        [date],
+        (summaryError, summaryRows) => {
+          if (summaryError) return res.status(500).json({ error: summaryError.message });
+
+          const summariesByDelivery = new Map();
+          (summaryRows || []).forEach((summary) => {
+            const deliverySummaries = summariesByDelivery.get(summary.DeliveryId) || {
+              BagsByKgs: new Map(),
+              Items: [],
+            };
+            const kgsKey = summary.Kgs == null ? '—' : String(summary.Kgs);
+            const kgsSummary = deliverySummaries.BagsByKgs.get(kgsKey) || {
+              Kgs: summary.Kgs,
+              Bags: 0,
+              Quintals: 0,
+            };
+            kgsSummary.Bags += Number(summary.Bags) || 0;
+            kgsSummary.Quintals += Number(summary.Quintals) || 0;
+            deliverySummaries.BagsByKgs.set(kgsKey, kgsSummary);
+            deliverySummaries.Items.push({
+              ItemId: summary.ItemId,
+              ItemName: summary.ItemName,
+              Brand: summary.Brand,
+              Kgs: summary.Kgs,
+              Bags: summary.Bags,
+              TotalKgs: summary.TotalKgs,
+              Quintals: summary.Quintals,
+            });
+            summariesByDelivery.set(summary.DeliveryId, deliverySummaries);
+          });
+
+          res.json((rows || []).map((delivery) => {
+            const summary = summariesByDelivery.get(delivery.Id);
+            return {
+              ...delivery,
+              BagsByKgs: summary ? Array.from(summary.BagsByKgs.values()) : [],
+              Items: summary ? summary.Items : [],
+            };
+          }));
+        }
+      );
+    }
+  );
+});
+
+app.post("/api/deliveries", authenticateToken, (req, res) => {
+  const validationError = validateDeliveryInput(req.body, false);
+  if (validationError) return res.status(400).json({ error: validationError });
+
+  const { DeliveryDate, VehicleNumber } = req.body;
+  db.run(
+    "INSERT INTO Delivery (DeliveryDate, VehicleNumber, Status) VALUES (?, ?, ?)",
+    [DeliveryDate.trim(), VehicleNumber.trim(), 3],
+    function (err) {
+      if (err) return res.status(500).json({ error: err.message });
+      res.status(201).json({ Id: this.lastID });
+    }
+  );
+});
+
+app.put("/api/deliveries/:id", authenticateToken, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) {
+    return res.status(400).json({ error: "A valid delivery Id is required" });
+  }
+  const validationError = validateDeliveryInput(req.body);
+  if (validationError) return res.status(400).json({ error: validationError });
+
+  const { DeliveryDate, VehicleNumber, Status } = req.body;
+  db.run(
+    "UPDATE Delivery SET DeliveryDate = ?, VehicleNumber = ?, Status = ? WHERE Id = ?",
+    [DeliveryDate.trim(), VehicleNumber.trim(), Number(Status), id],
+    function (err) {
+      if (err) return res.status(500).json({ error: err.message });
+      if (!this.changes) return res.status(404).json({ error: "Delivery not found" });
+      res.json({ updated: this.changes });
+    }
+  );
+});
+
+app.delete("/api/deliveries/:id", authenticateToken, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) {
+    return res.status(400).json({ error: "A valid delivery Id is required" });
+  }
+
+  const rollback = (status, message) => {
+    db.run("ROLLBACK", (rollbackError) => {
+      if (rollbackError) console.error("Error rolling back delivery deletion:", rollbackError.message);
+      res.status(status).json({ error: message });
+    });
+  };
+
+  db.serialize(() => {
+    db.run("BEGIN IMMEDIATE", (beginError) => {
+      if (beginError) return res.status(500).json({ error: "Unable to begin delivery deletion" });
+
+      db.get("SELECT Id FROM Delivery WHERE Id = ?", [id], (lookupError, delivery) => {
+        if (lookupError) return rollback(500, "Unable to load delivery");
+        if (!delivery) return rollback(404, "Delivery not found");
+
+        db.run("UPDATE OrderItem SET DeliveryId = NULL WHERE DeliveryId = ?", [id], (updateError) => {
+          if (updateError) return rollback(500, "Unable to clear delivery item assignments");
+
+          db.run("DELETE FROM Delivery WHERE Id = ?", [id], function (deleteError) {
+            if (deleteError) return rollback(500, "Unable to delete delivery");
+            if (!this.changes) return rollback(404, "Delivery not found");
+            const deleted = this.changes;
+
+            db.run("COMMIT", (commitError) => {
+              if (commitError) return rollback(500, "Unable to save delivery deletion");
+              res.json({ deleted });
+            });
+          });
+        });
+      });
+    });
+  });
+});
+
+app.put("/api/orders/:orderId/items/delivery", authenticateToken, (req, res) => {
+  const orderId = Number(req.params.orderId);
+  const deliveryId = Number(req.body?.DeliveryId);
+  const requestedItemIds = req.body?.OrderItemIds;
+
+  if (!Number.isSafeInteger(orderId) || orderId < 1) {
+    return res.status(400).json({ error: "A valid order Id is required" });
+  }
+  if (!Number.isSafeInteger(deliveryId) || deliveryId < 1) {
+    return res.status(400).json({ error: "A valid delivery Id is required" });
+  }
+  if (!Array.isArray(requestedItemIds)) {
+    return res.status(400).json({ error: "OrderItemIds must be an array" });
+  }
+
+  const itemIds = requestedItemIds.map(Number);
+  if (itemIds.some((id) => !Number.isSafeInteger(id) || id < 1) ||
+      new Set(itemIds).size !== itemIds.length) {
+    return res.status(400).json({ error: "OrderItemIds must contain unique positive integers" });
+  }
+
+  const rollback = (status, message) => {
+    db.run("ROLLBACK", (rollbackError) => {
+      if (rollbackError) console.error("Error rolling back delivery item assignment:", rollbackError.message);
+      res.status(status).json({ error: message });
+    });
+  };
+
+  db.serialize(() => {
+    db.run("BEGIN IMMEDIATE", (beginError) => {
+      if (beginError) return res.status(500).json({ error: "Unable to begin delivery assignment" });
+
+      db.get("SELECT OrderId FROM Orders WHERE OrderId = ?", [orderId], (orderError, orderRow) => {
+        if (orderError) return rollback(500, "Unable to validate order");
+        if (!orderRow) return rollback(404, "Order not found");
+
+        db.get("SELECT Id, Status FROM Delivery WHERE Id = ?", [deliveryId], (deliveryError, deliveryRow) => {
+          if (deliveryError) return rollback(500, "Unable to validate delivery");
+          if (!deliveryRow) return rollback(404, "Delivery not found");
+
+          db.get(
+            "SELECT 1 AS HasAssignedItems FROM OrderItem WHERE DeliveryId = ? LIMIT 1",
+            [deliveryId],
+            (assignedItemsError, assignedItems) => {
+              if (assignedItemsError) return rollback(500, "Unable to validate delivery items");
+              const isDelivered = Number(deliveryRow.Status) === 3;
+              if (isDelivered && assignedItems) {
+                return rollback(409, "Items cannot be assigned to a delivered vehicle");
+              }
+
+              const resetNewDeliveryStatus = isDelivered && itemIds.length > 0;
+              const finish = () => {
+                db.run("COMMIT", (commitError) => {
+                  if (commitError) return rollback(500, "Unable to save delivery assignments");
+                  res.json({
+                    updated: itemIds.length,
+                    DeliveryStatus: resetNewDeliveryStatus ? 1 : Number(deliveryRow.Status),
+                  });
+                });
+              };
+
+              const saveItems = () => {
+                if (!itemIds.length) return finish();
+
+                const placeholders = itemIds.map(() => "?").join(",");
+                db.run(
+                  `UPDATE OrderItem SET DeliveryId = ? WHERE OrderId = ? AND OrderItemId IN (${placeholders})`,
+                  [deliveryId, orderId, ...itemIds],
+                  (assignError) => {
+                    if (assignError) return rollback(500, "Unable to assign selected order items");
+                    finish();
+                  }
+                );
+              };
+
+              const assignItems = () => {
+                if (!resetNewDeliveryStatus) return saveItems();
+
+                db.run("UPDATE Delivery SET Status = 1 WHERE Id = ? AND Status = 3", [deliveryId], function (statusError) {
+                  if (statusError) return rollback(500, "Unable to update delivery status");
+                  if (!this.changes) return rollback(409, "Delivery status changed before items could be assigned");
+                  saveItems();
+                });
+              };
+
+              if (!itemIds.length) return assignItems();
+
+              const placeholders = itemIds.map(() => "?").join(",");
+              db.all(
+                `SELECT oi.OrderItemId, oi.DeliveryId, d.Status AS DeliveryStatus
+                 FROM OrderItem oi
+                 LEFT JOIN Delivery d ON d.Id = oi.DeliveryId
+                 WHERE oi.OrderId = ? AND oi.OrderItemId IN (${placeholders})`,
+                [orderId, ...itemIds],
+                (itemsError, rows) => {
+                  if (itemsError) return rollback(500, "Unable to validate order items");
+                  if (rows.length !== itemIds.length) {
+                    return rollback(400, "One or more selected items do not belong to this order");
+                  }
+                  if (rows.some((row) => row.DeliveryId || Number(row.DeliveryStatus) === 3)) {
+                    return rollback(409, "Items already assigned to a delivery cannot be reassigned");
+                  }
+                  assignItems();
+                }
+              );
+            }
+          );
+        });
+      });
+    });
+  });
+});
+
+app.put("/api/orders/:orderId/items/delivery/unassign", authenticateToken, (req, res) => {
+  const orderId = Number(req.params.orderId);
+  const requestedItemIds = req.body?.OrderItemIds;
+
+  if (!Number.isSafeInteger(orderId) || orderId < 1) {
+    return res.status(400).json({ error: "A valid order Id is required" });
+  }
+  if (!Array.isArray(requestedItemIds) || requestedItemIds.length === 0) {
+    return res.status(400).json({ error: "OrderItemIds must be a non-empty array" });
+  }
+
+  const itemIds = requestedItemIds.map(Number);
+  if (itemIds.some((id) => !Number.isSafeInteger(id) || id < 1) ||
+      new Set(itemIds).size !== itemIds.length) {
+    return res.status(400).json({ error: "OrderItemIds must contain unique positive integers" });
+  }
+
+  const rollback = (status, message) => {
+    db.run("ROLLBACK", (rollbackError) => {
+      if (rollbackError) console.error("Error rolling back delivery item removal:", rollbackError.message);
+      res.status(status).json({ error: message });
+    });
+  };
+
+  db.serialize(() => {
+    db.run("BEGIN IMMEDIATE", (beginError) => {
+      if (beginError) return res.status(500).json({ error: "Unable to begin delivery item update" });
+
+      db.get("SELECT OrderId FROM Orders WHERE OrderId = ?", [orderId], (orderError, order) => {
+        if (orderError) return rollback(500, "Unable to validate order");
+        if (!order) return rollback(404, "Order not found");
+
+        const placeholders = itemIds.map(() => "?").join(",");
+        db.all(
+          `SELECT OrderItemId, DeliveryId
+           FROM OrderItem
+           WHERE OrderId = ? AND OrderItemId IN (${placeholders})`,
+          [orderId, ...itemIds],
+          (itemsError, rows) => {
+            if (itemsError) return rollback(500, "Unable to validate selected order items");
+            if (rows.length !== itemIds.length) {
+              return rollback(400, "One or more selected items do not belong to this order");
+            }
+            if (rows.some((row) => !row.DeliveryId)) {
+              return rollback(409, "One or more selected items are no longer assigned to a delivery");
+            }
+
+            db.run(
+              `UPDATE OrderItem
+               SET DeliveryId = NULL
+               WHERE OrderId = ? AND OrderItemId IN (${placeholders}) AND DeliveryId IS NOT NULL`,
+              [orderId, ...itemIds],
+              function (updateError) {
+                if (updateError) return rollback(500, "Unable to mark selected items as not delivered");
+                if (this.changes !== itemIds.length) {
+                  return rollback(409, "Selected item assignments changed before they could be updated");
+                }
+
+                const updated = this.changes;
+                db.run("COMMIT", (commitError) => {
+                  if (commitError) return rollback(500, "Unable to save delivery item changes");
+                  res.json({ updated });
+                });
+              }
+            );
+          }
+        );
+      });
+    });
+  });
+});
+
+app.get("/api/orders/:orderId/items", authenticateToken, (req, res) => {
+  const orderId = Number(req.params.orderId);
+  if (!Number.isSafeInteger(orderId) || orderId < 1) {
+    return res.status(400).json({ error: "A valid order Id is required" });
+  }
+
+  db.all(
+    `SELECT oi.*, d.DeliveryDate, d.VehicleNumber, d.Status AS DeliveryStatus
+     FROM OrderItem oi
+     LEFT JOIN Delivery d ON d.Id = oi.DeliveryId
+     WHERE oi.OrderId = ?
+     ORDER BY oi.OrderItemId`,
+    [orderId],
+    (err, rows) => {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json(rows);
+    }
+  );
+});
+
 // Get Orders
 app.get("/api/orders/:agentId", authenticateToken, (req, res) => {
   const isAllAgents = req.params.agentId === "all";
@@ -1033,7 +1395,19 @@ app.get("/api/orders/:agentId", authenticateToken, (req, res) => {
     LEFT JOIN Rice r ON r.RiceId = i.RiceId
     LEFT JOIN Brand b ON i.BrandId = b.BrandId
     LEFT JOIN Status st ON st.StatusId = oi.StatusId
-      WHERE o.DeliveryDate IS NULL
+      WHERE oi.DeliveryId is Null AND (
+        NOT EXISTS (
+          SELECT 1
+          FROM OrderItem existingItem
+          WHERE existingItem.OrderId = o.OrderId
+        )
+        OR EXISTS (
+          SELECT 1
+          FROM OrderItem pendingItem
+          WHERE pendingItem.OrderId = o.OrderId
+            AND pendingItem.DeliveryId IS NULL
+        )
+      )
       ${isAllAgents ? "" : "AND sh.AgentId = ?"}
     GROUP BY o.OrderId
     ORDER BY o.OrderId DESC;
@@ -1087,11 +1461,17 @@ app.put("/api/orders/:id/assignment", authenticateToken, (req, res) => {
   }
 
   db.get(
-    "SELECT OrderId, Date FROM Orders WHERE OrderId = ? AND DeliveryDate IS NULL",
+    `SELECT OrderId, Date
+     FROM Orders o
+     WHERE OrderId = ?
+       AND NOT EXISTS (
+         SELECT 1 FROM OrderItem oi
+         WHERE oi.OrderId = o.OrderId AND oi.DeliveryId IS NOT NULL
+       )`,
     [req.params.id],
     (orderError, order) => {
       if (orderError) return res.status(500).json({ error: "Unable to load order" });
-      if (!order) return res.status(404).json({ error: "Undelivered order not found" });
+      if (!order) return res.status(404).json({ error: "Order not found or already assigned to a delivery" });
 
       db.get(
         "SELECT ShopId FROM Shop WHERE ShopId = ? AND AgentId = ?",
@@ -1110,11 +1490,17 @@ app.put("/api/orders/:id/assignment", authenticateToken, (req, res) => {
               }
 
               db.run(
-                "UPDATE Orders SET ShopId = ? WHERE OrderId = ? AND DeliveryDate IS NULL",
+                `UPDATE Orders
+                 SET ShopId = ?
+                 WHERE OrderId = ?
+                   AND NOT EXISTS (
+                     SELECT 1 FROM OrderItem oi
+                     WHERE oi.OrderId = Orders.OrderId AND oi.DeliveryId IS NOT NULL
+                   )`,
                 [ShopId, req.params.id],
                 function (updateError) {
                   if (updateError) return res.status(500).json({ error: "Unable to update order assignment" });
-                  if (!this.changes) return res.status(404).json({ error: "Undelivered order not found" });
+                  if (!this.changes) return res.status(404).json({ error: "Order not found or already assigned to a delivery" });
                   res.json({ message: "Order assignment updated successfully" });
                 }
               );
@@ -1154,49 +1540,6 @@ app.delete("/api/orders/:id", authenticateToken, (req, res) => {
   });
 });
 
-// Update DeliveryDate of an order by ID
-app.put("/api/orders/:id/delivery", authenticateToken, (req, res) => {
-  const orderId = req.params.id;
-  const { DeliveryDate } = req.body; // get DeliveryDate from request body
-
-  if (!DeliveryDate) {
-    return res.status(400).json({ error: "DeliveryDate is required" });
-  }
-
-  const sql = "UPDATE Orders SET DeliveryDate = ? WHERE OrderId = ?";
-  db.run(sql, [DeliveryDate, orderId], function (err) {
-    if (err) {
-      console.error("Error updating DeliveryDate:", err);
-      return res.status(500).json({ error: "Failed to update DeliveryDate" });
-    }
-
-    if (this.changes === 0) {
-      // Nothing updated → Order not found
-      return res.status(404).json({ error: "Order not found" });
-    }
-
-    res.json({ message: "DeliveryDate updated successfully" });
-  });
-});
-
-// Clear DeliveryDate so an order returns to the undelivered list
-app.delete("/api/orders/:id/delivery", authenticateToken, (req, res) => {
-  const orderId = req.params.id;
-
-  db.run("UPDATE Orders SET DeliveryDate = NULL WHERE OrderId = ?", [orderId], function (err) {
-    if (err) {
-      console.error("Error clearing DeliveryDate:", err);
-      return res.status(500).json({ error: "Failed to clear DeliveryDate" });
-    }
-
-    if (this.changes === 0) {
-      return res.status(404).json({ error: "Order not found" });
-    }
-
-    res.json({ message: "DeliveryDate cleared successfully" });
-  });
-});
-
 app.get("/api/agents/:agentId/shops", authenticateToken, (req, res) => {
   const { agentId } = req.params;
   db.all(
@@ -1209,167 +1552,7 @@ app.get("/api/agents/:agentId/shops", authenticateToken, (req, res) => {
   );
 });
 
-app.get('/', (req, res) => {
-  res.render('dashboard');  // Loads the main dashboard
-});
-
-// Return partials for right pane
-app.get('/agents', (req, res) => {
-  db.all("SELECT * FROM Agent", [], (err, rows) => {
-    res.render('partials/agents', { agents: rows });
-  });
-});
-
-// Load agents partial
-app.get("/partials/agents", (req, res) => {
-  res.render("partials/agents"); // ✅ correct path
-});
-
-// Load shops partial
-app.get("/partials/shops", (req, res) => {
-  res.render("partials/shops"); // ✅ correct path
-});
-
-// Load items partial
-app.get("/partials/items", (req, res) => {
-  res.render("partials/items"); // ✅ correct path
-});
-
-// Load orders partial
-app.get("/partials/orders", (req, res) => {
-  res.render("partials/orders"); // ✅ correct path
-});
-
-
-// Load orderItems partial
-app.get("/partials/orderItems", (req, res) => {
-  res.render("partials/orderItems"); // ✅ correct path
-});
-
-
-// Load orderItems partial
-app.get("/partials/agentReport", (req, res) => {
-  res.render("partials/agentReport"); // ✅ correct path
-});
-
-app.get('/shops', (req, res) => {
-  const sql = `
-    SELECT s.ShopId, s.ShopName, s.Place, s.Address, s.PhoneNumber, s.GST, 
-           a.AgentName
-    FROM Shop s
-    LEFT JOIN Agent a ON s.AgentId = a.AgentId
-  `;
-  db.all(sql, [], (err, rows) => {
-    db.all("SELECT * FROM Agent", [], (err2, agents) => {
-      res.render('partials/shops', { shops: rows, agents });
-    });
-  });
-});
-
-app.get('/items', (req, res) => {
-  db.all("SELECT * FROM Item", [], (err, rows) => {
-    res.render('partials/items', { items: rows });
-  });
-});
-
-app.get("/orders", (req, res) => {
-  db.all("SELECT AgentId, AgentName FROM Agent", (err, rows) => {
-    if (err) return res.status(500).send("Error loading agents");
-    const today = new Date().toISOString().split('T')[0]; // Format: YYYY-MM-DD
-    res.render('partials/orders', { agents: rows, today: today });
-});
-});
-
 // Show order items page
-app.get("/orders/:orderId/items", (req, res) => {
-  const { orderId } = req.params;
-  db.all(`SELECT o.*, a.AgentName, s.ShopName, s.Place, s.Address, s.PhoneNumber, s.GST, a.AgentId
-        FROM Orders o
-        JOIN Shop s ON o.ShopId = s.ShopId
-        JOIN Agent a ON s.AgentId = a.AgentId WHERE o.OrderId = ?  AND o.DeliveryDate IS NULL`, [orderId], (err, orders) => {
-  db.all("SELECT i.ItemId, R.RiceType Name, B.BrandName Brand FROM Item i JOIN Rice r ON i.RiceId = r.RiceId JOIN Brand b on i.BrandId = b.BrandId Order by r.Odr, b.BrandId", (err, items) => {
-    db.all("SELECT * FROM Status", (err2, statuses) => {
-      db.all(`
-        SELECT 
-        oi.OrderItemId,
-        oi.Bags,
-        oi.Kgs,
-        oi.Rate,
-        oi.Condition,
-        r.RiceType || ' - ' || b.BrandName AS ItemName, 
-        oi.Notes,
-        s.Status AS StatusName
-      FROM OrderItem oi
-      LEFT JOIN Item i ON oi.ItemId = i.ItemId
-      LEFT JOIN Rice r ON r.RiceId = i.RiceId
-      LEFT JOIN Brand b ON b.BrandId = i.BrandId
-      LEFT JOIN Status s ON oi.StatusId = s.StatusId
-        WHERE oi.OrderId = ?`, [orderId], (err3, orderItems) => {
-
-          if (err || err2 || err3) {
-            console.error("Error loading order items:", err || err2 || err3);
-            return res.status(500).send("Error loading order items");
-          }
-
-          res.render("partials/orderItems", 
-            { layout: false,   // <-- important if you use express-ejs-layouts
-              orderId, items: items || [], 
-              statuses: statuses || [], 
-              order: orders ? orders[0] : null,
-              orderItems: orderItems || [], });
-        });
-    });
-  });
-  });
-});
-
-
-// 🔹 Autocomplete route for items
-app.get("/api/riceBrands", (req, res) => {
-  const search = req.query.q ? `%${req.query.q}%` : "%";
-
-  const query = `
-    SELECT i.ItemId, r.RiceType AS Name, b.BrandName AS Brand
-    FROM Item i
-    JOIN Rice r ON i.RiceId = r.RiceId
-    JOIN Brand b ON i.BrandId = b.BrandId
-    WHERE r.RiceType LIKE ? OR b.BrandName LIKE ? AND i.IsActive = 1
-    ORDER BY r.Odr, b.BrandId
-  `;
-
-  db.all(query, [search, search], (err, rows) => {
-    if (err) {
-      console.error("Error fetching autocomplete items:", err);
-      return res.status(500).json({ error: "Database error" });
-    }
-
-    // 🔸 Return in autocomplete format
-    const formatted = rows.map(i => ({
-      label: `${i.Name} ${i.Brand}`,
-      value: `${i.Name} ${i.Brand}`,
-      id: i.ItemId
-    }));
-
-    res.json(formatted);
-  });
-});
-
-
-// check if item already exists in OrderItem for this Order
-app.get("/orders/:orderId/items/check/:itemId", (req, res) => {
-  const { orderId, itemId } = req.params;
-
-  db.get(
-    `SELECT * FROM OrderItem WHERE OrderId = ? AND ItemId = ?`,
-    [orderId, itemId],
-    (err, row) => {
-      if (err) return res.status(500).json({ error: err.message });
-      if (row) return res.json({ exists: true }); // already exists
-      return res.json({ exists: false });
-    }
-  );
-});
-
 
 // Add item
 app.post("/orders/:orderId/items/add", (req, res) => {
@@ -1618,619 +1801,6 @@ app.post("/orders/:orderId/items/delete/:id", (req, res) => {
     res.json({ success: true });
   });
 });
-
-function createCrudRoutes(table, idField) {
-  // Get all
-  app.get(`/api/${table}`, (req, res) => {
-    db.all(`SELECT * FROM ${table}`, [], (err, rows) => {
-      if (err) return res.status(400).json({ error: err.message });
-      res.json(rows);
-    });
-  });
-
-  // Get by id
-  app.get(`/api/${table}/:id`, (req, res) => {
-    db.get(
-      `SELECT * FROM ${table} WHERE ${idField} = ?`,
-      [req.params.id],
-      (err, row) => {
-        if (err) return res.status(400).json({ error: err.message });
-        res.json(row);
-      }
-    );
-  });
-
-  // Insert
-  app.post(`/api/${table}`, (req, res) => {
-    const keys = Object.keys(req.body);
-    const values = Object.values(req.body);
-    const placeholders = keys.map(() => "?").join(",");
-    const sql = `INSERT INTO ${table} (${keys.join(",")}) VALUES (${placeholders})`;
-    db.run(sql, values, function (err) {
-      if (err) return res.status(400).json({ error: err.message });
-      res.json({ id: this.lastID, ...req.body });
-    });
-  });
-
-  // Update
-  app.put(`/api/${table}/:id`, (req, res) => {
-    const updates = Object.keys(req.body)
-      .map((k) => `${k} = ?`)
-      .join(",");
-    const values = [...Object.values(req.body), req.params.id];
-    const sql = `UPDATE ${table} SET ${updates} WHERE ${idField} = ?`;
-    db.run(sql, values, function (err) {
-      if (err) return res.status(400).json({ error: err.message });
-      res.json({ changes: this.changes });
-    });
-  });
-
-  // Delete
-  app.delete(`/api/${table}/:id`, (req, res) => {
-    db.run(
-      `DELETE FROM ${table} WHERE ${idField} = ?`,
-      [req.params.id],
-      function (err) {
-        if (err) return res.status(400).json({ error: err.message });
-        res.json({ deleted: this.changes });
-      }
-    );
-  });
-}
-
-// Special Shop route with Agent join
-app.get("/api/Shop", (req, res) => {
-  const sql = `
-    SELECT Shop.ShopId, Shop.ShopName, Shop.Place, Shop.Address, Shop.PhoneNumber,
-           Shop.GST, Shop.AgentId, Agent.AgentName
-    FROM Shop
-    LEFT JOIN Agent ON Shop.AgentId = Agent.AgentId
-  `;
-  db.all(sql, [], (err, rows) => {
-    if (err) return res.status(400).json({ error: err.message });
-    res.json(rows);
-  });
-});
-
-
-// Add Order Item
-app.post("/orders/:id/items/add", (req, res) => {
-  const orderId = req.params.id;
-  const { ItemId, Bags, Kgs, Rate, Condition, StatusId } = req.body;
-
-  db.run(
-    `INSERT INTO OrderItem (OrderId, ItemId, Bags, Kgs, Rate, Condition, StatusId)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [orderId, ItemId, Bags, Kgs, Rate, Condition, StatusId],
-    function (err) {
-      if (err) return res.json({ error: err.message });
-
-      db.get(
-        `SELECT 
-           oi.OrderItemId AS OrderItemId,
-           r.RiceType  || ' - ' || b.BrandName AS ItemName,   -- Make sure item has readable text
-           oi.Bags AS Bags,
-           oi.Kgs AS Kgs,
-           oi.Rate AS Rate,
-           oi.Condition AS Condition,
-           s.Status AS StatusName
-         FROM OrderItem oi
-         JOIN Item i ON oi.ItemId = i.ItemId
-         JOIN Rice r ON i.RiceId = r.RiceId
-         JOIN Brand b ON i.BrandId = b.BrandId
-         JOIN Status s ON oi.StatusId = s.StatusId
-         WHERE oi.OrderItemId = ?`,
-        [this.lastID],
-        (err, row) => {
-          if (err) return res.json({ error: err.message });
-          res.json(row); // This JSON will be used by frontend
-        }
-      );
-    }
-  );
-});
-
-// Delete Order Item
-app.post("/orders/:orderId/items/delete/:id", (req, res) => {
-  const id = req.params.id;
-
-  db.run(`DELETE FROM OrderItem WHERE OrderItemId = ?`, [id], function (err) {
-    if (err) return res.json({ success: false, error: err.message });
-    res.json({ success: true });
-  });
-});
-
-app.post("/orders/:orderId/items/update/:id", (req, res) => {
-  const id = req.params.id;
-  const { Bags, Kgs, Rate, Condition, Notes } = req.body;
-
-  db.run(
-    `
-    UPDATE OrderItem
-    SET Bags = ?, 
-        Kgs = ?, 
-        Rate = ?, 
-        \`Condition\` = ?,
-        Notes = ?
-    WHERE OrderItemId = ?
-    `,
-    [Bags, Kgs, Rate, Condition, Notes,id],
-    
-    function (err) {
-      if (err) {
-        return res.json({ success: false, error: err.message });
-      }
-
-      // Optional safety check
-      if (this.changes === 0) {
-        return res.json({ success: false, error: "Item not found" });
-      }
-
-      res.json({ success: true });
-    }
-  );
-});
-
-// Bulk update status
-app.post("/orders/:orderId/items/updateStatus", (req, res) => {
-  const { orderId } = req.params;
-  const { itemIds, statusId } = req.body;
-
-  if (!itemIds || !Array.isArray(itemIds) || !statusId) {
-    return res.status(400).json({ error: "Invalid request" });
-  }
-
-  const placeholders = itemIds.map(() => "?").join(",");
-  const query = `UPDATE OrderItem SET StatusId = ? WHERE OrderItemId IN (${placeholders}) AND OrderId = ?`;
-
-  db.run(query, [statusId, ...itemIds, orderId], function (err) {
-    if (err) return res.status(500).json({ error: err.message });
-    res.json({ success: true, updated: this.changes });
-  });
-});
-
-// Load Agent Report page (with dropdown)
-app.get("/reports/agent", (req, res) => {
-  db.all("SELECT AgentId, AgentName FROM Agent", (err, agents) => {
-    if (err) {
-      console.error("Error fetching agents:", err);
-      return res.status(500).send("DB error fetching agents");
-    }
-    res.render("partials/agentReport", {
-      layout: false,
-      agents: agents || [],
-      reportData: [],
-      selectedAgent: null
-    });
-  });
-});
-
-// Fetch report data for a selected agent
-app.get("/reports/agent/:agentId", (req, res) => {
-  const { agentId } = req.params;
-  const isAll = agentId === "all";
-
-  const sqlDetails = `
-    SELECT
-      a.AgentId,
-      a.AgentName,
-      o.OrderId,
-      o.Date,
-      s.ShopId,
-      s.ShopName,
-      s.Place,
-      s.PhoneNumber,
-      r.RiceType AS ItemName,
-      b.BrandName AS Brand,
-      oi.Bags,
-      oi.Kgs,
-      ROUND(oi.Bags * oi.Kgs / 100.0, 2) AS Quintals,
-      oi.Rate,
-      ROUND((oi.Bags * oi.Kgs / 100.0) * oi.Rate, 2) AS Amount,
-      oi.Condition,
-      st.Status
-    FROM Orders o
-    LEFT JOIN Shop s ON o.ShopId = s.ShopId
-    LEFT JOIN Agent a ON s.AgentId = a.AgentId
-    LEFT JOIN OrderItem oi ON o.OrderId = oi.OrderId
-    LEFT JOIN Item i ON i.ItemId = oi.ItemId
-    LEFT JOIN Rice r ON r.RiceId = i.RiceId
-    LEFT JOIN Brand b ON b.BrandId = i.BrandId
-    LEFT JOIN Status st ON st.StatusId = oi.StatusId
-    WHERE st.StatusId IN (1,2) AND o.DeliveryDate IS NULL
-    ${!isAll ? "AND s.AgentId = ?" : ""}
-    ORDER BY a.AgentName, o.Date, o.OrderId
-  `;
-
-  const sqlSummaryRice = `
-    SELECT 
-      a.AgentName,
-      r.RiceType,      
-      ROUND(SUM(oi.Bags * oi.Kgs) / 100.0, 2) AS Quintals
-    FROM Orders o
-    LEFT JOIN OrderItem oi ON o.OrderId = oi.OrderId
-    LEFT JOIN Shop s ON s.ShopId = o.ShopId
-    LEFT JOIN Agent a ON a.AgentId = s.AgentId
-    LEFT JOIN Item i ON i.ItemId = oi.ItemId
-    LEFT JOIN Rice r ON r.RiceId = i.RiceId
-    LEFT JOIN Status st ON st.StatusId = oi.StatusId
-    WHERE st.StatusId IN (1,2) AND o.DeliveryDate IS NULL
-    ${!isAll ? "AND a.AgentId = ?" : ""}
-    GROUP BY a.AgentId, r.RiceId
-    ORDER BY a.AgentName, r.RiceId
-  `;
-
-  const sqlSummaryRiceBrand = `
-    SELECT 
-      a.AgentName,
-      r.RiceType,
-      b.BrandName,      
-      i.Name AS ItemName,
-      SUM(oi.Bags) Bags,
-      oi.Kgs,
-      ROUND(SUM(oi.Bags * oi.Kgs) / 100.0, 2) AS Quintals
-    FROM Orders o
-    LEFT JOIN OrderItem oi ON o.OrderId = oi.OrderId
-    LEFT JOIN Shop s ON s.ShopId = o.ShopId
-    LEFT JOIN Agent a On a.AgentId = s.AgentId
-    LEFT JOIN Item i ON i.ItemId = oi.ItemId
-    LEFT JOIN Rice r ON r.RiceId = i.RiceId
-    LEFT JOIN Brand b ON i.BrandId = b.BrandId
-    LEFT JOIN Status st ON st.StatusId = oi.StatusId
-    WHERE st.StatusId IN (1,2) AND o.DeliveryDate IS NULL
-    ${!isAll ? "AND a.AgentId = ?" : ""}
-    GROUP BY a.AgentId, r.RiceId, b.BrandId, oi.Kgs
-    ORDER BY a.AgentName, r.RiceId, b.BrandId
-  `;
-
-  const params = !isAll ? [agentId] : [];
-
-  db.all(sqlDetails, params, (err, details) => {
-    if (err) return res.status(500).send("Error fetching report");
-
-    db.all(sqlSummaryRice, params, (err2, summaryRice) => {
-      if (err2) return res.status(500).send("Error fetching summary");
-
-      db.all(sqlSummaryRiceBrand, params, (err3, summaryRiceBrand) => {
-        if (err3) return res.status(500).send("Error fetching brand summary");
-
-        db.all("SELECT AgentId, AgentName FROM Agent", (err4, agents) => {
-          if (err4) return res.status(500).send("Error fetching agents");
-
-          res.render("partials/agentReport", {
-            layout: false,
-            agents,
-            reportData: details || [],
-            summaryRice: summaryRice || [],
-            summaryRiceBrand: summaryRiceBrand || [],
-            selectedAgent: agentId,
-            selectedAgentName: isAll ? "All Agents" : (agents.find(a => a.AgentId == agentId) || {}).AgentName
-          });
-        });
-      });
-    });
-  });
-});
-
-function renderItemSummaryReport(req, res, agentId) {
-  const selectedAgentId = agentId || "all";
-  const isAll = selectedAgentId === "all";
-  const params = !isAll ? [selectedAgentId] : [];
-  const filter = !isAll ? "AND s.AgentId = ?" : "";
-
-  const query1 = `
-    SELECT 
-      r.RiceId AS GroupName,
-      r.RiceType AS ItemName,
-      ROUND(SUM(oi.Bags * oi.Kgs) / 100.0, 2) AS Quintals
-    FROM Orders o
-    LEFT JOIN OrderItem oi ON o.OrderId = oi.OrderId
-    LEFT JOIN Shop s ON s.ShopId = o.ShopId
-    LEFT JOIN Item i ON i.ItemId = oi.ItemId
-    LEFT JOIN Status st ON st.StatusId = oi.StatusId
-    LEFT JOIN Rice r ON r.RiceId = i.RiceId
-    LEFT JOIN Brand b ON b.BrandId = i.BrandId
-    WHERE st.StatusId IN (1,2) AND o.DeliveryDate IS NULL ${filter}
-    GROUP BY i.RiceId
-    ORDER BY r.Odr
-  `;
-
-  const query2 = `
-    SELECT 
-      r.RiceId AS ItemId,
-      r.RiceType AS ItemName,
-      b.BrandName AS Brand,
-      oi.Kgs,
-      r.Odr,
-      SUM(oi.Bags) AS TotalBags,
-      ROUND(SUM(oi.Bags * oi.Kgs / 100.0), 2) AS TotalQuintals,
-      ROUND(SUM((oi.Bags * oi.Kgs / 100.0) * oi.Rate), 2) AS TotalAmount
-    FROM Orders o
-    LEFT JOIN OrderItem oi ON o.OrderId = oi.OrderId
-    LEFT JOIN Shop s ON s.ShopId = o.ShopId
-    LEFT JOIN Item i ON i.ItemId = oi.ItemId
-    LEFT JOIN Rice r ON r.RiceId = i.RiceId
-    LEFT JOIN Brand b ON b.BrandId = i.BrandId
-    LEFT JOIN Status st ON st.StatusId = oi.StatusId
-    WHERE st.StatusId IN (1,2) AND o.DeliveryDate IS NULL ${filter}
-    GROUP BY r.RiceId, b.BrandId, oi.Kgs
-    ORDER BY r.Odr ASC, b.BrandName ASC, oi.Kgs ASC
-  `;
-
-  db.all("SELECT AgentId, AgentName FROM Agent ORDER BY AgentName", [], (err, agents) => {
-    if (err) {
-      console.error("Error fetching agents:", err);
-      return res.status(500).send("Error fetching agents");
-    }
-
-    db.all(query1, params, (err1, summaryResults) => {
-      if (err1) {
-        console.error("Error running query1:", err1);
-        return res.status(500).send("Error fetching summary data");
-      }
-
-      db.all(query2, params, (err2, detailResults) => {
-        if (err2) {
-          console.error("Error running query2:", err2);
-          return res.status(500).send("Error fetching detailed data");
-        }
-
-        let agentName = "All Agents";
-        if (!isAll) {
-          const found = agents.find(a => a.AgentId == selectedAgentId);
-          agentName = found ? found.AgentName : "Unknown Agent";
-        }
-
-        res.render("partials/itemsReport", {
-          agents,
-          selectedAgent: selectedAgentId,
-          agentName,
-          summary: summaryResults || [],
-          details: detailResults || [],
-          formatNumber: (num) => {
-            if (num == null) return "";
-            return new Intl.NumberFormat("en-IN", {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2
-            }).format(num);
-          }
-        });
-      });
-    });
-  });
-}
-
-app.get("/reports/agent-all/all", (req, res) => {
-  renderItemSummaryReport(req, res, "all");
-});
-
-app.get("/reports/item-summary", (req, res) => {
-  renderItemSummaryReport(req, res, "all");
-});
-
-app.get("/reports/item-summary/:agentId", (req, res) => {
-  const { agentId } = req.params;
-  renderItemSummaryReport(req, res, agentId);
-});
-
-// Initial load
-app.get("/reports/rice-report", (req, res) => {
-  db.all("SELECT RiceId, RiceType as Name FROM Rice", (err, items) => {
-    if (err) {
-      console.error("Error fetching items:", err);
-      return res.status(500).send("DB error fetching items");
-    }
-
-    res.render("partials/ricereport", {
-      items,
-      selectedRice: "all",
-      riceName: "All Rice",
-      details: [],
-      formatNumber: (num) => {
-        if (num == null) return "";
-        return new Intl.NumberFormat("en-IN", {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        }).format(num);
-      }
-    });
-  });
-});
-
-// When rice is selected
-app.get("/reports/rice-report/:riceId", (req, res) => {
-  const { riceId } = req.params;
-
-  let filter = "";
-  let params = [];
-
-  if (riceId !== "all") {
-    filter = "AND r.riceId = ?";
-    params.push(riceId);
-  }
-
-  const query = `
-    SELECT 
-      o.OrderId, 
-      o.Date, 
-      s.ShopName, 
-      s.Place, 
-      s.PhoneNumber,
-      r.RiceType AS ItemName, 
-      b.BrandName As Brand, 
-      oi.Bags, 
-      oi.Kgs,
-      oi.Bags * oi.Kgs / 100 AS Quintals,
-      oi.Rate, 
-      (oi.Bags * oi.Kgs / 100) * oi.Rate AS Amount,
-      oi.Condition, 
-      oi.Notes,
-      st.Status
-    FROM Orders o
-    LEFT JOIN Shop s ON o.ShopId = s.ShopId
-    LEFT JOIN OrderItem oi ON o.OrderId = oi.OrderId
-    LEFT JOIN Item i ON i.ItemId = oi.ItemId
-    LEFT JOIN Rice r ON r.RiceId = i.RiceId
-    LEFT JOIN Brand b ON b.BrandId = i.BrandId
-    LEFT JOIN Status st ON st.StatusId = oi.StatusId
-    WHERE st.StatusId IN (1,2) AND o.DeliveryDate IS NULL ${filter}
-    ORDER BY o.Date, o.OrderId, s.ShopId
-  `;
-
-  db.all("SELECT RiceId, RiceType as Name FROM Rice", [], (err, items) => {
-    if (err) {
-      console.error("Error fetching items:", err);
-      return res.status(500).send("Error fetching items");
-    }
-
-    db.all(query, params, (err2, detailResults) => {
-      if (err2) {
-        console.error("Error running rice query:", err2);
-        return res.status(500).send("Error fetching rice report");
-      }
-
-      let riceName = "All Rice";
-      if (riceId !== "all") {
-        const found = items.find(r => r.RiceId == riceId);
-        riceName = found ? `${found.Name}` : "Unknown Rice";
-      }
-
-      res.render("partials/ricereport", {
-        items,
-        selectedRice: riceId,
-        riceName,
-        details: detailResults,
-        formatNumber: (num) => {
-          if (num == null) return "";
-          return new Intl.NumberFormat("en-IN", {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2,
-          }).format(num);
-        }
-      });
-    });
-  });
-});
-
-// Initial load
-app.get("/reports/daily-report", (req, res) => {
-  const date = req.query.date || new Date().toISOString().split("T")[0];
-
-  const sql = `SELECT 
-      a.AgentId,
-      a.AgentName,
-      o.OrderId, 
-      o.Date, 
-      s.ShopName, 
-      s.Place, 
-      s.PhoneNumber,
-      r.RiceType AS ItemName, 
-      b.BrandName AS Brand, 
-      oi.Bags, 
-      oi.Kgs,
-      oi.Bags * oi.Kgs / 100 AS Quintals,
-      oi.Rate, 
-      (oi.Bags * oi.Kgs / 100) * oi.Rate AS Amount,
-      oi.Condition, 
-      st.Status
-    FROM Orders o
-    LEFT JOIN Shop s ON o.ShopId = s.ShopId
-    LEFT JOIN Agent a ON s.AgentId = a.AgentId
-    LEFT JOIN OrderItem oi ON o.OrderId = oi.OrderId
-    LEFT JOIN Item i ON i.ItemId = oi.ItemId
-    LEFT JOIN Rice r ON r.RiceId = i.RiceId
-    LEFT JOIN Brand b ON b.BrandId = i.BrandId
-    LEFT JOIN Status st ON st.StatusId = oi.StatusId
-    WHERE o.DeliveryDate IS NOT NULL AND o.DeliveryDate = ?
-    ORDER BY a.AgentId, o.OrderId, s.ShopId`;
-
-  db.all(sql, [date], (err, rows) => {
-    if (err){ return res.status(500).send(err.message);
-      console.log(err);
-    }
-         res.render("partials/dailyReport", {orders: rows, selectedDate: date});
-    });
-});
-
-app.get("/reports/daily-report/:date", (req, res) => {
-  const date = req.query.date;
-
-  console.log("Fetching daily report for date:", date);
-
-  const sql = `
-    SELECT 
-      a.AgentId,
-      a.AgentName,
-      o.OrderId, 
-      o.Date, 
-      s.ShopName, 
-      s.Place, 
-      s.PhoneNumber,
-      r.RiceType AS ItemName, 
-      b.BrandName AS Brand, 
-      oi.Bags, 
-      oi.Kgs,
-      oi.Bags * oi.Kgs / 100 AS Quintals,
-      oi.Rate, 
-      (oi.Bags * oi.Kgs / 100) * oi.Rate AS Amount,
-      oi.Condition, 
-      st.Status
-    FROM Orders o
-    LEFT JOIN Shop s ON o.ShopId = s.ShopId
-    LEFT JOIN Agent a ON s.AgentId = a.AgentId
-    LEFT JOIN OrderItem oi ON o.OrderId = oi.OrderId
-    LEFT JOIN Item i ON i.ItemId = oi.ItemId
-    LEFT JOIN Rice r ON r.RiceId = i.RiceId
-    LEFT JOIN Brand b ON b.BrandId = i.BrandId
-    LEFT JOIN Status st ON st.StatusId = oi.StatusId
-    WHERE o.DeliveryDate IS NOT NULL AND o.DeliveryDate = ?
-    ORDER BY a.AgentId, o.OrderId, s.ShopId
-  `;
-
-  db.all(sql, [date], (err, rows) => {
-    if (err) return res.status(500).send(err.message);
-         res.render("partials/dailyReport", {orders: rows, selectedDate: date});
-    });
-});
-
-app.post("/api/orders/delete-by-date", (req, res) => {
-  const { date } = req.body;
-  if (!date) return res.status(400).json({ error: "Date is required" });
-
-  // Delete child OrderItems first
-  const deleteItemsSql = `
-    DELETE FROM OrderItem
-    WHERE OrderId IN (SELECT OrderId FROM Orders WHERE DeliveryDate = ?)
-  `;
-  db.run(deleteItemsSql, [date], function(err) {
-    if (err) {
-      console.error(err);
-      return res.status(500).json({ error: "Failed to delete order items" });
-    }
-
-    // Delete parent Orders
-    const deleteOrdersSql = `DELETE FROM Orders WHERE DeliveryDate = ?`;
-    db.run(deleteOrdersSql, [date], function(err2) {
-      if (err2) {
-        console.error(err2);
-        return res.status(500).json({ error: "Failed to delete orders" });
-      }
-
-      res.json({ message: `Deleted ${this.changes} orders for ${date}` });
-    });
-  });
-});
-
-function formatNumber(num) {
-  if (num == null) return "";
-  return new Intl.NumberFormat("en-IN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(num);
-}
-
-createCrudRoutes("Orders", "OrderId");
-createCrudRoutes("OrderItem", "OrderItemId");
 
 // Start server
 app.listen(PORT,  "0.0.0.0",  () => {

@@ -6,11 +6,6 @@ import {
   Card,
   CardContent,
   CircularProgress,
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   IconButton,
   Paper,
   Stack,
@@ -26,8 +21,6 @@ import {
 } from '@mui/material';
 import ChevronLeftRoundedIcon from '@mui/icons-material/ChevronLeftRounded';
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
-import EditCalendarRoundedIcon from '@mui/icons-material/EditCalendarRounded';
-import EventBusyRoundedIcon from '@mui/icons-material/EventBusyRounded';
 
 function getTodayString() {
   return new Date().toISOString().split('T')[0];
@@ -52,63 +45,14 @@ function DeliveredOrdersPanel() {
   const [searchText, setSearchText] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const [editOrder, setEditOrder] = useState(null);
-  const [editDate, setEditDate] = useState('');
-  const [actionError, setActionError] = useState('');
 
   const getAuthHeaders = () => {
     const token = localStorage.getItem('jwtToken');
     return token ? { Authorization: `Bearer ${token}` } : {};
   };
 
-  const openEditDialog = (order) => {
-    setEditOrder(order);
-    setEditDate(selectedDate);
-    setActionError('');
-    setEditDialogOpen(true);
-  };
-
-  const handleUpdateDeliveryDate = async () => {
-    if (!editOrder?.OrderId || !editDate) return;
-
-    try {
-      const response = await fetch(`${apiBase}/api/orders/${editOrder.OrderId}/delivery`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-        body: JSON.stringify({ DeliveryDate: editDate }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Unable to update delivery date.');
-      setEditDialogOpen(false);
-      setSelectedDate(editDate);
-    } catch (updateError) {
-      setActionError(updateError.message || 'Unable to update delivery date.');
-    }
-  };
-
-  const handleClearDeliveryDate = async (order) => {
-    if (!window.confirm(`Mark order #${order.OrderId} as not delivered?`)) return;
-
-    try {
-      const response = await fetch(`${apiBase}/api/orders/${order.OrderId}/delivery`, {
-        method: 'DELETE',
-        headers: getAuthHeaders(),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Unable to clear delivery date.');
-      setOrders((currentOrders) => currentOrders.filter((row) => String(row.OrderId) !== String(order.OrderId)));
-    } catch (clearError) {
-      setError(clearError.message || 'Unable to clear delivery date.');
-    }
-  };
-
   const changeSelectedDate = (days) => {
     setSelectedDate((currentDate) => shiftDate(currentDate, days));
-  };
-
-  const changeEditDate = (days) => {
-    setEditDate((currentDate) => shiftDate(currentDate, days));
   };
 
   useEffect(() => {
@@ -144,26 +88,43 @@ function DeliveredOrdersPanel() {
     const search = searchText.trim().toLocaleLowerCase();
     if (!search) return orders;
 
-    return orders.filter((row) => [row.AgentName, row.ShopName]
+    return orders.filter((row) => [row.AgentName, row.ShopName, row.VehicleNumber]
       .some((value) => String(value || '').toLocaleLowerCase().includes(search)));
   }, [orders, searchText]);
 
   const groupedOrders = useMemo(() => {
-    const agentMap = new Map();
+    const deliveryMap = new Map();
 
     filteredOrders.forEach((row) => {
-      const agentKey = String(row.AgentId ?? row.AgentName ?? 'Unknown');
-      if (!agentMap.has(agentKey)) {
-        agentMap.set(agentKey, {
-          agentName: row.AgentName || '—',
-          orders: new Map(),
+      const deliveryKey = String(row.DeliveryId ?? row.VehicleNumber ?? 'unknown');
+      if (!deliveryMap.has(deliveryKey)) {
+        deliveryMap.set(deliveryKey, {
+          vehicleNumber: row.VehicleNumber || '—',
+          quintals: 0,
+          amount: 0,
+          bagsByKgs: new Map(),
+          orderShops: new Map(),
         });
       }
 
-      const agentEntry = agentMap.get(agentKey);
-      const orderKey = `${row.OrderId ?? '—'}|${row.ShopName ?? '—'}|${row.Place ?? '—'}`;
-      if (!agentEntry.orders.has(orderKey)) {
-        agentEntry.orders.set(orderKey, {
+      const deliveryEntry = deliveryMap.get(deliveryKey);
+      const quintals = Number(row.Quintals) || 0;
+      const amount = Number(row.Amount) || 0;
+      const kgsKey = row.Kgs == null ? '—' : String(row.Kgs);
+      deliveryEntry.quintals += quintals;
+      deliveryEntry.amount += amount;
+
+      if (!deliveryEntry.bagsByKgs.has(kgsKey)) {
+        deliveryEntry.bagsByKgs.set(kgsKey, { bags: 0, quintals: 0 });
+      }
+      const weightSummary = deliveryEntry.bagsByKgs.get(kgsKey);
+      weightSummary.bags += Number(row.Bags) || 0;
+      weightSummary.quintals += quintals;
+
+      const orderShopKey = `${row.AgentId ?? row.AgentName ?? 'unknown'}|${row.OrderId ?? '—'}|${row.ShopName ?? '—'}|${row.Place ?? '—'}`;
+      if (!deliveryEntry.orderShops.has(orderShopKey)) {
+        deliveryEntry.orderShops.set(orderShopKey, {
+          agentName: row.AgentName || '—',
           orderId: row.OrderId || '—',
           shopName: row.ShopName || '—',
           place: row.Place || '—',
@@ -171,23 +132,27 @@ function DeliveredOrdersPanel() {
         });
       }
 
-      agentEntry.orders.get(orderKey).items.push(row);
+      deliveryEntry.orderShops.get(orderShopKey).items.push(row);
     });
 
     const groupedRows = [];
-    agentMap.forEach((agentEntry) => {
-      const orderGroups = Array.from(agentEntry.orders.values());
-      const agentRowSpan = orderGroups.reduce((total, order) => total + order.items.length, 0);
+    deliveryMap.forEach((deliveryEntry) => {
+      const orderShops = Array.from(deliveryEntry.orderShops.values());
+      const vehicleRowSpan = orderShops.reduce((total, orderShop) => total + orderShop.items.length, 0);
 
-      orderGroups.forEach((order, orderIndex) => {
-        order.items.forEach((item, itemIndex) => {
+      orderShops.forEach((orderShop, orderShopIndex) => {
+        orderShop.items.forEach((item, itemIndex) => {
           groupedRows.push({
             ...item,
-            agentName: agentEntry.agentName,
-            showAgent: orderIndex === 0 && itemIndex === 0,
-            agentRowSpan,
-            showOrder: itemIndex === 0,
-            orderRowSpan: order.items.length,
+            vehicleNumber: deliveryEntry.vehicleNumber,
+            vehicleQuintals: deliveryEntry.quintals,
+            vehicleAmount: deliveryEntry.amount,
+            vehicleBagsByKgs: Array.from(deliveryEntry.bagsByKgs.entries()),
+            showVehicle: orderShopIndex === 0 && itemIndex === 0,
+            vehicleRowSpan,
+            agentName: orderShop.agentName,
+            showOrderShop: itemIndex === 0,
+            orderShopRowSpan: orderShop.items.length,
           });
         });
       });
@@ -330,35 +295,49 @@ function DeliveredOrdersPanel() {
               <Table size="small">
                 <TableHead>
                   <TableRow>
-                    <TableCell>Agent</TableCell>
-                    <TableCell>Order / Shop</TableCell>
+                    <TableCell>Vehicle</TableCell>
+                    <TableCell>Shop / Order / Agent</TableCell>
                     <TableCell>Item &amp; Brand</TableCell>
                     <TableCell align="right">Bags</TableCell>
                     <TableCell align="right">Kgs</TableCell>
                     <TableCell align="right">Qtls</TableCell>
                     <TableCell align="right">Rate</TableCell>
                     <TableCell align="right">Amount</TableCell>
-                    <TableCell align="center">Actions</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {filteredOrders.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={9} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                      <TableCell colSpan={8} align="center" sx={{ py: 4, color: 'text.secondary' }}>
                         {orders.length === 0 ? 'No delivered orders found for this date.' : 'No orders match the search.'}
                       </TableCell>
                     </TableRow>
                   ) : groupedOrders.map((row, index) => (
                     <TableRow key={`${row.OrderId}-${row.ItemName}-${row.Brand}-${index}`} hover>
-                      {row.showAgent ? (
-                        <TableCell rowSpan={row.agentRowSpan} sx={{ verticalAlign: 'top', fontWeight: 600 }}>
-                          {row.agentName}
+                      {row.showVehicle ? (
+                        <TableCell rowSpan={row.vehicleRowSpan} sx={{ verticalAlign: 'top', fontWeight: 600 }}>
+                          <Box>{row.vehicleNumber}</Box>
+                          <Box sx={{ mt: 0.5, fontSize: '0.8rem', fontWeight: 600 }}>
+                            Total: {formatNumber(row.vehicleQuintals)} Qtls
+                          </Box>
+                          <Box sx={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                            Value: {formatNumber(row.vehicleAmount)}
+                          </Box>
+                          <Box sx={{ mt: 0.5, fontSize: '0.75rem', color: 'text.secondary' }}>
+                            {row.vehicleBagsByKgs.map(([kgs, summary]) => (
+                              <Box key={kgs}>
+                                {kgs} kg: {summary.bags} bags, {formatNumber(summary.quintals)} Qtls
+                              </Box>
+                            ))}
+                          </Box>
                         </TableCell>
                       ) : null}
-                      {row.showOrder ? (
-                        <TableCell rowSpan={row.orderRowSpan} sx={{ verticalAlign: 'top' }}>
-                          <Box sx={{ fontWeight: 600 }}>#{row.OrderId || '—'}</Box>
-                          <Box component="span">{row.ShopName || '—'}{row.Place ? ` • ${row.Place}` : ''}</Box>
+                      {row.showOrderShop ? (
+                        <TableCell rowSpan={row.orderShopRowSpan} sx={{ verticalAlign: 'top' }}>
+                          <Box sx={{ fontWeight: 700 }}>{row.ShopName || '—'}</Box>
+                          {row.Place ? <Box sx={{ color: 'text.secondary' }}>{row.Place}</Box> : null}
+                          <Box>#{row.OrderId || '—'}</Box>
+                          <Box>{row.agentName}</Box>
                         </TableCell>
                       ) : null}
                       <TableCell>{row.ItemName || '—'} • {row.Brand || '—'}</TableCell>
@@ -367,22 +346,6 @@ function DeliveredOrdersPanel() {
                       <TableCell align="right">{formatNumber(row.Quintals)}</TableCell>
                       <TableCell align="right">{formatNumber(row.Rate)}</TableCell>
                       <TableCell align="right">{formatNumber(row.Amount)}</TableCell>
-                      {row.showOrder ? (
-                        <TableCell rowSpan={row.orderRowSpan} align="center" sx={{ verticalAlign: 'top' }}>
-                          <Stack direction="row" spacing={0.5} justifyContent="center">
-                            <Tooltip title="Change delivery date">
-                              <IconButton size="small" color="primary" onClick={() => openEditDialog(row)} aria-label={`Change delivery date for order ${row.OrderId}`}>
-                                <EditCalendarRoundedIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
-                            <Tooltip title="Mark as not delivered">
-                              <IconButton size="small" color="error" onClick={() => handleClearDeliveryDate(row)} aria-label={`Mark order ${row.OrderId} as not delivered`}>
-                                <EventBusyRoundedIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
-                          </Stack>
-                        </TableCell>
-                      ) : null}
                     </TableRow>
                   ))}
                   {filteredOrders.length > 0 ? (
@@ -393,7 +356,6 @@ function DeliveredOrdersPanel() {
                       <TableCell align="right" sx={{ fontWeight: 700 }}>{formatNumber(totals.quintals)}</TableCell>
                       <TableCell />
                       <TableCell align="right" sx={{ fontWeight: 700 }}>{formatNumber(totals.amount)}</TableCell>
-                      <TableCell />
                     </TableRow>
                   ) : null}
                 </TableBody>
@@ -460,36 +422,6 @@ function DeliveredOrdersPanel() {
         </CardContent>
       </Card>
 
-      <Dialog open={editDialogOpen} onClose={() => setEditDialogOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle>Change delivery date</DialogTitle>
-        <DialogContent>
-          {actionError ? <Alert severity="error" sx={{ mb: 2 }}>{actionError}</Alert> : null}
-          <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mt: 1 }}>
-            <Tooltip title="Previous day">
-              <IconButton onClick={() => changeEditDate(-1)} aria-label="Previous day">
-                <ChevronLeftRoundedIcon />
-              </IconButton>
-            </Tooltip>
-            <TextField
-              label="Delivery date"
-              type="date"
-              fullWidth
-              value={editDate}
-              onChange={(event) => setEditDate(event.target.value)}
-              InputLabelProps={{ shrink: true }}
-            />
-            <Tooltip title="Next day">
-              <IconButton onClick={() => changeEditDate(1)} aria-label="Next day">
-                <ChevronRightRoundedIcon />
-              </IconButton>
-            </Tooltip>
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setEditDialogOpen(false)}>Cancel</Button>
-          <Button variant="contained" onClick={handleUpdateDeliveryDate} disabled={!editDate}>Save</Button>
-        </DialogActions>
-      </Dialog>
     </Box>
   );
 }

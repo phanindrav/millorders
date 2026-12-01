@@ -34,6 +34,14 @@ CREATE TABLE IF NOT EXISTS Trip (
     TripName TEXT NOT NULL
 );
 
+-- Delivery table
+CREATE TABLE IF NOT EXISTS Delivery (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    DeliveryDate TEXT,
+    VehicleNumber TEXT,
+    Status INTEGER
+);
+
 -- Shop table
 CREATE TABLE IF NOT EXISTS Shop (
     ShopId INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -51,7 +59,6 @@ CREATE TABLE IF NOT EXISTS Orders (
     OrderId INTEGER PRIMARY KEY AUTOINCREMENT,
     ShopId INTEGER,
     Date TEXT,
-    DeliveryDate TEXT NULL,
     FOREIGN KEY (ShopId) REFERENCES Shop (ShopId)
 );
 
@@ -66,9 +73,11 @@ CREATE TABLE IF NOT EXISTS OrderItem (
     Condition TEXT,
     Notes TEXT,
     StatusId INTEGER,
+    DeliveryId INTEGER,
     FOREIGN KEY (OrderId) REFERENCES Orders (OrderId),
     FOREIGN KEY (ItemId) REFERENCES Item (ItemId),
-    FOREIGN KEY (StatusId) REFERENCES Status (StatusId)
+    FOREIGN KEY (StatusId) REFERENCES Status (StatusId),
+    FOREIGN KEY (DeliveryId) REFERENCES Delivery (Id)
 );
 
 CREATE TABLE IF NOT EXISTS Rice (

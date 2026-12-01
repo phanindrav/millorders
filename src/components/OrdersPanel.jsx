@@ -25,6 +25,7 @@ import Inventory2RoundedIcon from '@mui/icons-material/Inventory2Rounded';
 import LocalShippingRoundedIcon from '@mui/icons-material/LocalShippingRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import EditRoundedIcon from '@mui/icons-material/EditRounded';
+import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import DataTable from './DataTable';
 import OrderItemsManager from './OrderItemsManager';
 
@@ -55,23 +56,7 @@ function formatOrderItems(value) {
   return cleaned || '—';
 }
 
-const DELIVERY_DATE_STORAGE_KEY = 'millorders.lastDeliveryDate';
 const ALL_AGENTS_OPTION = { AgentId: 'all', AgentName: 'All agents' };
-
-function toDateInputValue(date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-function addDaysToDate(dateString, days) {
-  if (!dateString) return getTodayString();
-
-  const date = new Date(`${dateString}T12:00:00`);
-  date.setDate(date.getDate() + days);
-  return toDateInputValue(date);
-}
 
 function OrdersPanel({ agents = [], agentSummary = [], initialAgentId = '' }) {
   const [selectedAgentId, setSelectedAgentId] = useState(initialAgentId || agents[0]?.AgentId || '');
@@ -82,14 +67,9 @@ function OrdersPanel({ agents = [], agentSummary = [], initialAgentId = '' }) {
   const [orderDate, setOrderDate] = useState(getTodayString());
   const [searchValue, setSearchValue] = useState('');
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
-  const [deliveryDialogOpen, setDeliveryDialogOpen] = useState(false);
-  const [deliveryOrder, setDeliveryOrder] = useState(null);
-  const [deliveryDate, setDeliveryDate] = useState(() => {
-    const savedDate = localStorage.getItem(DELIVERY_DATE_STORAGE_KEY);
-    return savedDate || getTodayString();
-  });
   const [itemsDialogOpen, setItemsDialogOpen] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState(null);
+  const [itemsInitialTab, setItemsInitialTab] = useState(0);
   const [createShopDialogOpen, setCreateShopDialogOpen] = useState(false);
   const [shopForm, setShopForm] = useState({ ShopName: '', Place: '', Address: '', PhoneNumber: '', GST: '', AgentId: '' });
   const [shopsLoading, setShopsLoading] = useState(false);
@@ -295,6 +275,7 @@ function OrdersPanel({ agents = [], agentSummary = [], initialAgentId = '' }) {
       };
 
       setSelectedOrder(newOrder);
+      setItemsInitialTab(0);
       setItemsDialogOpen(true);
       setOrderDate(getTodayString());
       await loadOrders(selectedAgentId);
@@ -358,41 +339,10 @@ function OrdersPanel({ agents = [], agentSummary = [], initialAgentId = '' }) {
     }
   };
 
-  const openItemsDialog = (order) => {
+  const openItemsDialog = (order, initialTab = 0) => {
     setSelectedOrder(order);
+    setItemsInitialTab(initialTab);
     setItemsDialogOpen(true);
-  };
-
-  const openDeliveryDialog = (order) => {
-    setDeliveryOrder(order);
-    const savedDate = localStorage.getItem(DELIVERY_DATE_STORAGE_KEY) || getTodayString();
-    setDeliveryDate(savedDate);
-    setDeliveryDialogOpen(true);
-  };
-
-  const changeDeliveryDate = (delta) => {
-    const nextDate = addDaysToDate(deliveryDate || getTodayString(), delta);
-    setDeliveryDate(nextDate);
-    localStorage.setItem(DELIVERY_DATE_STORAGE_KEY, nextDate);
-  };
-
-  const handleDeliveryUpdate = async () => {
-    if (!deliveryOrder?.OrderId) return;
-
-    try {
-      const response = await fetch(`${apiBase}/api/orders/${deliveryOrder.OrderId}/delivery`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-        body: JSON.stringify({ DeliveryDate: deliveryDate }),
-      });
-      if (!response.ok) throw new Error('Unable to update delivery date.');
-      localStorage.setItem(DELIVERY_DATE_STORAGE_KEY, deliveryDate);
-      await loadOrders(selectedAgentId);
-      setDeliveryDialogOpen(false);
-      setSnackbar({ open: true, message: 'Delivery date updated.', severity: 'success' });
-    } catch (error) {
-      setSnackbar({ open: true, message: error.message, severity: 'error' });
-    }
   };
 
   const tableRows = filteredOrders.map((order, index) => ({
@@ -417,8 +367,8 @@ function OrdersPanel({ agents = [], agentSummary = [], initialAgentId = '' }) {
           <Button size="small" variant="outlined" color="primary" onClick={() => openItemsDialog(order)} startIcon={<Inventory2RoundedIcon />}>
           </Button>
         </Tooltip>
-        <Tooltip title="Set delivery date">
-          <Button size="small" variant="outlined" color="primary" onClick={() => openDeliveryDialog(order)} aria-label="Set delivery date">
+        <Tooltip title="Assign delivery">
+          <Button size="small" variant="outlined" color="primary" onClick={() => openItemsDialog(order, 1)} aria-label={`Assign delivery for order ${order.OrderId}`}>
             <LocalShippingRoundedIcon fontSize="small" />
           </Button>
         </Tooltip>
@@ -544,6 +494,24 @@ function OrdersPanel({ agents = [], agentSummary = [], initialAgentId = '' }) {
                   </Box>
                 </Grid>
               ) : null}
+              <Grid item xs={12} md={1}>
+                <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <Tooltip title="Refresh orders">
+                    <span>
+                      <Button
+                        variant="outlined"
+                        color="primary"
+                        onClick={handleLoadOrdersForSelectedAgent}
+                        disabled={!selectedAgentId || loading}
+                        sx={{ height: 56, minWidth: 56, px: 1 }}
+                        aria-label="Refresh orders"
+                      >
+                        <RefreshRoundedIcon />
+                      </Button>
+                    </span>
+                  </Tooltip>
+                </Box>
+              </Grid>
             </Grid>
           </form>
 
@@ -594,6 +562,7 @@ function OrdersPanel({ agents = [], agentSummary = [], initialAgentId = '' }) {
         open={itemsDialogOpen}
         onClose={() => setItemsDialogOpen(false)}
         onRefresh={() => loadOrders(selectedAgentId)}
+        initialTab={itemsInitialTab}
       />
 
       <Dialog open={createShopDialogOpen} onClose={() => setCreateShopDialogOpen(false)} maxWidth="sm" fullWidth>
@@ -670,58 +639,6 @@ function OrdersPanel({ agents = [], agentSummary = [], initialAgentId = '' }) {
           >
             Save
           </Button>
-        </DialogActions>
-      </Dialog>
-
-      <Dialog open={deliveryDialogOpen} onClose={() => setDeliveryDialogOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle>Set delivery date</DialogTitle>
-        <DialogContent>
-          {deliveryOrder ? (
-            <Card variant="outlined" sx={{ mt: 1, mb: 2 }}>
-              <CardContent sx={{ '&:last-child': { pb: 2 } }}>
-                <Typography variant="subtitle1" fontWeight={700}>
-                  {deliveryOrder.ShopName || 'Shop not available'}
-                  {deliveryOrder.Place ? ` • ${deliveryOrder.Place}` : ''}
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                  Order #{deliveryOrder.OrderId}
-                </Typography>
-                <Box sx={{ mt: 1.5, whiteSpace: 'pre-line', lineHeight: 1.6 }}>
-                  <Typography variant="body2" fontWeight={600}>Items</Typography>
-                  <Typography variant="body2">{formatOrderItems(deliveryOrder.Items)}</Typography>
-                </Box>
-                <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ mt: 1.5 }}>
-                  <Chip size="small" label={`Bags ${deliveryOrder.TotalBags || 0}`} />
-                  <Chip size="small" color="primary" variant="outlined" label={`Qtls ${deliveryOrder.TotalQuintals || 0}`} />
-                  <Chip size="small" color="success" variant="outlined" label={`Total ₹${Number(deliveryOrder.TotalAmount || 0).toLocaleString('en-IN')}`} />
-                </Stack>
-              </CardContent>
-            </Card>
-          ) : null}
-          <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1 }}>
-            <Button variant="outlined" size="small" onClick={() => changeDeliveryDate(-1)} aria-label="Previous day">
-              {'<'}
-            </Button>
-            <TextField
-              label="Delivery date"
-              type="date"
-              fullWidth
-              value={deliveryDate}
-              onChange={(event) => {
-                const nextValue = event.target.value;
-                setDeliveryDate(nextValue);
-                localStorage.setItem(DELIVERY_DATE_STORAGE_KEY, nextValue);
-              }}
-              InputLabelProps={{ shrink: true }}
-            />
-            <Button variant="outlined" size="small" onClick={() => changeDeliveryDate(1)} aria-label="Next day">
-              {'>'}
-            </Button>
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDeliveryDialogOpen(false)}>Cancel</Button>
-          <Button onClick={handleDeliveryUpdate} variant="contained">Save</Button>
         </DialogActions>
       </Dialog>
 
