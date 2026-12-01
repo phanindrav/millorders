@@ -13,6 +13,7 @@ import {
   DialogContent,
   DialogTitle,
   FormControl,
+  IconButton,
   InputLabel,
   MenuItem,
   Select,
@@ -25,8 +26,11 @@ import {
   TableRow,
   TextField,
   Typography,
+  Tooltip,
 } from '@mui/material';
 import AddCircleOutlineRoundedIcon from '@mui/icons-material/AddCircleOutlineRounded';
+import ChevronLeftRoundedIcon from '@mui/icons-material/ChevronLeftRounded';
+import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import EditRoundedIcon from '@mui/icons-material/EditRounded';
 
@@ -41,6 +45,14 @@ function getTodayString() {
   const month = String(today.getMonth() + 1).padStart(2, '0');
   const day = String(today.getDate()).padStart(2, '0');
   return `${today.getFullYear()}-${month}-${day}`;
+}
+
+function shiftDate(dateString, days) {
+  const [year, month, day] = dateString.split('-').map(Number);
+  const date = new Date(year, month - 1, day + days);
+  const shiftedMonth = String(date.getMonth() + 1).padStart(2, '0');
+  const shiftedDay = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${shiftedMonth}-${shiftedDay}`;
 }
 
 function DeliveriesPanel() {
@@ -58,6 +70,11 @@ function DeliveriesPanel() {
   const getAuthHeaders = () => {
     const token = localStorage.getItem('jwtToken');
     return token ? { Authorization: `Bearer ${token}` } : {};
+  };
+
+  const changeSelectedDate = (days) => {
+    setSelectedDate((currentDate) => shiftDate(currentDate, days));
+    setNotice('');
   };
 
   const readResponse = async (response, fallback) => {
@@ -174,17 +191,37 @@ function DeliveriesPanel() {
               </Typography>
             </Box>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField
-                label="Delivery date"
-                type="date"
-                value={selectedDate}
-                onChange={(event) => {
-                  setSelectedDate(event.target.value);
-                  setNotice('');
-                }}
-                InputLabelProps={{ shrink: true }}
-                inputProps={{ 'aria-label': 'Filter deliveries by date' }}
-              />
+              <Stack direction="row" spacing={0.5} alignItems="center">
+                <Tooltip title="Previous day">
+                  <IconButton
+                    onClick={() => changeSelectedDate(-1)}
+                    disabled={!selectedDate}
+                    aria-label="Previous day"
+                  >
+                    <ChevronLeftRoundedIcon />
+                  </IconButton>
+                </Tooltip>
+                <TextField
+                  label="Delivery date"
+                  type="date"
+                  value={selectedDate}
+                  onChange={(event) => {
+                    setSelectedDate(event.target.value);
+                    setNotice('');
+                  }}
+                  InputLabelProps={{ shrink: true }}
+                  inputProps={{ 'aria-label': 'Filter deliveries by date' }}
+                />
+                <Tooltip title="Next day">
+                  <IconButton
+                    onClick={() => changeSelectedDate(1)}
+                    disabled={!selectedDate}
+                    aria-label="Next day"
+                  >
+                    <ChevronRightRoundedIcon />
+                  </IconButton>
+                </Tooltip>
+              </Stack>
               <Button
                 variant="contained"
                 startIcon={<AddCircleOutlineRoundedIcon />}
