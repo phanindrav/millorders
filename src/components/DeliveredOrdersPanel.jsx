@@ -296,7 +296,7 @@ function DeliveredOrdersPanel() {
                 <TableHead>
                   <TableRow>
                     <TableCell>Vehicle</TableCell>
-                    <TableCell>Order / Shop</TableCell>
+                    <TableCell>Shop / Order / Agent</TableCell>
                     <TableCell>Item &amp; Brand</TableCell>
                     <TableCell align="right">Bags</TableCell>
                     <TableCell align="right">Kgs</TableCell>
@@ -334,9 +334,10 @@ function DeliveredOrdersPanel() {
                       ) : null}
                       {row.showOrderShop ? (
                         <TableCell rowSpan={row.orderShopRowSpan} sx={{ verticalAlign: 'top' }}>
-                          <Box sx={{ fontWeight: 700 }}>{row.agentName}</Box>
-                          <Box sx={{ fontWeight: 600 }}>#{row.OrderId || '—'}</Box>
-                          <Box component="span">{row.ShopName || '—'}{row.Place ? ` • ${row.Place}` : ''}</Box>
+                          <Box sx={{ fontWeight: 700 }}>{row.ShopName || '—'}</Box>
+                          {row.Place ? <Box sx={{ color: 'text.secondary' }}>{row.Place}</Box> : null}
+                          <Box>#{row.OrderId || '—'}</Box>
+                          <Box>{row.agentName}</Box>
                         </TableCell>
                       ) : null}
                       <TableCell>{row.ItemName || '—'} • {row.Brand || '—'}</TableCell>
