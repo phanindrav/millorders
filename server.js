@@ -715,7 +715,7 @@ app.get("/api/items", (req, res) => {
 
     const sql = `
         SELECT 
-           i.ItemId, r.RiceType Name, b.BrandName Brand, i.RiceId, i.BrandId, i.IsActive,
+           i.ItemId, r.RiceType Name, b.BrandName Brand, r.Kgs, i.RiceId, i.BrandId, i.IsActive,
            EXISTS (SELECT 1 FROM OrderItem oi WHERE oi.ItemId = i.ItemId) AS IsUsedInOrders
         FROM Item i
         LEFT JOIN Rice r ON i.RiceId = r.RiceId

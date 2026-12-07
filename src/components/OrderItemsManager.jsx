@@ -118,6 +118,7 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
       const formatted = (Array.isArray(data) ? data : []).map((item) => ({
         id: item.ItemId,
         label: `${item.Name || ''}${item.Brand ? ` ${item.Brand}` : ''}`.trim(),
+        kgs: item.Kgs,
       }));
       setCatalog(formatted);
     } catch (error) {
@@ -600,7 +601,12 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
                   filterOptions={filterCatalogOptions}
                   getOptionLabel={(option) => option?.label || ''}
                   isOptionEqualToValue={(option, value) => option?.id === value?.id}
-                  onChange={(_, value) => setSelectedItem(value)}
+                  onChange={(_, value) => {
+                    setSelectedItem(value);
+                    if (!editItemId) {
+                      setKgs(value ? String(value.kgs ?? 0) : '');
+                    }
+                  }}
                   renderInput={(params) => <TextField {...params} inputRef={itemInputRef} label="Item" required />}
                 />
               </Grid>
