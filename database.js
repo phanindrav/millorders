@@ -17,9 +17,27 @@ let db = new sqlite3.Database(DBSOURCE, (err) => {
           console.error("Error checking Item columns", pragmaError.message);
           return;
         }
+        for (const columnName of ["Ord", "Grp"]) {
+          if (columns.some((column) => column.name === columnName)) {
+            db.run(`ALTER TABLE Item DROP COLUMN ${columnName}`, (migrationError) => {
+              if (migrationError) console.error(`Error removing Item.${columnName}`, migrationError.message);
+            });
+          }
+        }
         if (!columns.some((column) => column.name === "IsActive")) {
           db.run("ALTER TABLE Item ADD COLUMN IsActive INTEGER NOT NULL DEFAULT 1", (migrationError) => {
             if (migrationError) console.error("Error adding Item.IsActive", migrationError.message);
+          });
+        }
+      });
+      db.all("PRAGMA table_info(Rice)", (pragmaError, columns) => {
+        if (pragmaError) {
+          console.error("Error checking Rice columns", pragmaError.message);
+          return;
+        }
+        if (!columns.some((column) => column.name === "Kgs")) {
+          db.run("ALTER TABLE Rice ADD COLUMN Kgs REAL NOT NULL DEFAULT 0", (migrationError) => {
+            if (migrationError) console.error("Error adding Rice.Kgs", migrationError.message);
           });
         }
       });

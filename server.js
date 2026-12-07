@@ -715,7 +715,7 @@ app.get("/api/items", (req, res) => {
 
     const sql = `
         SELECT 
-           i.ItemId, r.RiceType Name, b.BrandName Brand, i.Ord, i.Grp, i.RiceId, i.BrandId, i.IsActive,
+           i.ItemId, r.RiceType Name, b.BrandName Brand, i.RiceId, i.BrandId, i.IsActive,
            EXISTS (SELECT 1 FROM OrderItem oi WHERE oi.ItemId = i.ItemId) AS IsUsedInOrders
         FROM Item i
         LEFT JOIN Rice r ON i.RiceId = r.RiceId
@@ -745,7 +745,7 @@ app.get("/api/items/:id", authenticateToken, (req, res) => {
 });
 
 app.get("/api/rices", (req, res) => {
-  db.all("SELECT RiceId, RiceType, Odr, TypeId, IsActive FROM Rice ORDER BY Odr, RiceType", [], (err, rows) => {
+  db.all("SELECT RiceId, RiceType, Odr, Kgs, TypeId, IsActive FROM Rice ORDER BY Odr, RiceType", [], (err, rows) => {
     if (err) return res.status(500).json({ error: err.message });
     res.json(rows);
   });
@@ -754,29 +754,33 @@ app.get("/api/rices", (req, res) => {
 app.post("/api/rices", authenticateToken, (req, res) => {
   const riceType = String(req.body.RiceType || "").trim();
   const odr = Number(req.body.Odr);
+  const kgs = Number(req.body.Kgs);
   const typeId = Number(req.body.TypeId);
   if (!riceType) return res.status(400).json({ error: "Rice type is required" });
   if (!Number.isInteger(odr) || odr < 1) return res.status(400).json({ error: "A positive whole-number order is required" });
+  if (!Number.isFinite(kgs) || kgs < 0) return res.status(400).json({ error: "A valid kilograms value is required" });
   if (![1, 2, 3].includes(typeId)) return res.status(400).json({ error: "A valid rice type category is required" });
 
-  db.run("INSERT INTO Rice (RiceType, Odr, TypeId) VALUES (?, ?, ?)", [riceType, odr, typeId], function (err) {
+  db.run("INSERT INTO Rice (RiceType, Odr, Kgs, TypeId) VALUES (?, ?, ?, ?)", [riceType, odr, kgs, typeId], function (err) {
     if (err) return res.status(400).json({ error: err.message });
-    res.status(201).json({ RiceId: this.lastID, RiceType: riceType, Odr: odr, TypeId: typeId });
+    res.status(201).json({ RiceId: this.lastID, RiceType: riceType, Odr: odr, Kgs: kgs, TypeId: typeId });
   });
 });
 
 app.put("/api/rices/:id", authenticateToken, (req, res) => {
   const riceType = String(req.body.RiceType || "").trim();
   const odr = Number(req.body.Odr);
+  const kgs = Number(req.body.Kgs);
   const typeId = Number(req.body.TypeId);
   if (!riceType) return res.status(400).json({ error: "Rice type is required" });
   if (!Number.isInteger(odr) || odr < 1) return res.status(400).json({ error: "A positive whole-number order is required" });
+  if (!Number.isFinite(kgs) || kgs < 0) return res.status(400).json({ error: "A valid kilograms value is required" });
   if (![1, 2, 3].includes(typeId)) return res.status(400).json({ error: "A valid rice type category is required" });
 
-  db.run("UPDATE Rice SET RiceType = ?, Odr = ?, TypeId = ? WHERE RiceId = ?", [riceType, odr, typeId, req.params.id], function (err) {
+  db.run("UPDATE Rice SET RiceType = ?, Odr = ?, Kgs = ?, TypeId = ? WHERE RiceId = ?", [riceType, odr, kgs, typeId, req.params.id], function (err) {
     if (err) return res.status(400).json({ error: err.message });
     if (!this.changes) return res.status(404).json({ error: "Rice type not found" });
-    res.json({ RiceId: Number(req.params.id), RiceType: riceType, Odr: odr, TypeId: typeId });
+    res.json({ RiceId: Number(req.params.id), RiceType: riceType, Odr: odr, Kgs: kgs, TypeId: typeId });
   });
 });
 
