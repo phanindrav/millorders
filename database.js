@@ -40,6 +40,11 @@ let db = new sqlite3.Database(DBSOURCE, (err) => {
             if (migrationError) console.error("Error adding Rice.Kgs", migrationError.message);
           });
         }
+        if (!columns.some((column) => column.name === "Rate")) {
+          db.run("ALTER TABLE Rice ADD COLUMN Rate REAL NOT NULL DEFAULT 0", (migrationError) => {
+            if (migrationError) console.error("Error adding Rice.Rate", migrationError.message);
+          });
+        }
       });
       db.all("PRAGMA table_info(OrderItem)", (pragmaError, columns) => {
         if (pragmaError) {

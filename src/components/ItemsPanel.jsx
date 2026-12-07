@@ -101,7 +101,7 @@ function ItemsPanel() {
       setForm({ RiceId: '', BrandId: '', IsActive: true });
     } else if (activeTab === 'rices') {
       const nextOrder = Math.max(0, ...rices.map((rice) => Number(rice.Odr) || 0)) + 1;
-      setForm({ RiceType: '', Odr: String(nextOrder), Kgs: '0', TypeId: '1' });
+      setForm({ RiceType: '', Odr: String(nextOrder), Kgs: '0', Rate: '0', TypeId: '1' });
     } else {
       setForm({ BrandName: '' });
     }
@@ -121,6 +121,7 @@ function ItemsPanel() {
         RiceType: record.RiceType || '',
         Odr: String(record.Odr ?? ''),
         Kgs: String(record.Kgs ?? '0'),
+        Rate: String(record.Rate ?? '0'),
         TypeId: String(record.TypeId ?? '1'),
       });
     } else {
@@ -137,7 +138,7 @@ function ItemsPanel() {
     const payload = activeTab === 'items'
       ? { RiceId: Number(form.RiceId), BrandId: Number(form.BrandId), IsActive: Boolean(form.IsActive) }
       : activeTab === 'rices'
-        ? { RiceType: form.RiceType.trim(), Odr: Number(form.Odr), Kgs: Number(form.Kgs), TypeId: Number(form.TypeId) }
+        ? { RiceType: form.RiceType.trim(), Odr: Number(form.Odr), Kgs: Number(form.Kgs), Rate: Number(form.Rate), TypeId: Number(form.TypeId) }
         : { BrandName: form.BrandName.trim() };
 
     setSaving(true);
@@ -268,7 +269,7 @@ function ItemsPanel() {
                           {activeTab === 'items'
                             ? `Item ID: ${record.ItemId} • Rice order: ${getRiceOrder(record)} • Brand order: ${getBrandOrder(record)}`
                             : activeTab === 'rices'
-                              ? `Rice ID: ${record.RiceId} • Order: ${record.Odr ?? '—'} • Kgs: ${record.Kgs ?? '—'} • Type: ${riceCategories.find((category) => category.id === String(record.TypeId))?.label || '—'}`
+                              ? `Rice ID: ${record.RiceId} • Order: ${record.Odr ?? '—'} • Kgs: ${record.Kgs ?? '—'} • Rate: ${record.Rate ?? '—'} • Type: ${riceCategories.find((category) => category.id === String(record.TypeId))?.label || '—'}`
                               : `Brand ID: ${record.BrandId}`}
                         </Typography>
                       </Box>
@@ -369,6 +370,15 @@ function ItemsPanel() {
                   label="Kgs"
                   value={form.Kgs ?? ''}
                   onChange={(event) => setForm((previous) => ({ ...previous, Kgs: event.target.value }))}
+                />
+                <TextField
+                  fullWidth
+                  required
+                  type="number"
+                  inputProps={{ min: 0, step: 0.01 }}
+                  label="Rate"
+                  value={form.Rate ?? ''}
+                  onChange={(event) => setForm((previous) => ({ ...previous, Rate: event.target.value }))}
                 />
                 <FormControl fullWidth required>
                   <InputLabel id="rice-category-label">Type</InputLabel>

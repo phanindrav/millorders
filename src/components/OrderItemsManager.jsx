@@ -119,6 +119,7 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
         id: item.ItemId,
         label: `${item.Name || ''}${item.Brand ? ` ${item.Brand}` : ''}`.trim(),
         kgs: item.Kgs,
+        rate: item.Rate,
       }));
       setCatalog(formatted);
     } catch (error) {
@@ -605,6 +606,7 @@ function OrderItemsManager({ order, open, onClose, onRefresh, initialTab = 0 }) 
                     setSelectedItem(value);
                     if (!editItemId) {
                       setKgs(value ? String(value.kgs ?? 0) : '');
+                      setRate(value ? String(value.rate ?? 0) : '');
                     }
                   }}
                   renderInput={(params) => <TextField {...params} inputRef={itemInputRef} label="Item" required />}
