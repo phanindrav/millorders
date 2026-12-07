@@ -14,12 +14,19 @@ import {
   FormControl,
   InputLabel,
   MenuItem,
+  Paper,
   Select,
   Snackbar,
   Stack,
   Switch,
   Tab,
   Tabs,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
   TextField,
   Typography,
 } from '@mui/material';
@@ -31,6 +38,7 @@ const tabs = [
   { key: 'items', label: 'Items' },
   { key: 'rices', label: 'Rice' },
   { key: 'brands', label: 'Brands' },
+  { key: 'rates', label: 'Rate' },
 ];
 const riceCategories = [
   { id: '1', label: '1 - Rice' },
@@ -41,6 +49,7 @@ const riceCategories = [
 function ItemsPanel() {
   const [items, setItems] = useState([]);
   const [rices, setRices] = useState([]);
+  const [rateChanges, setRateChanges] = useState({});
   const [brands, setBrands] = useState([]);
   const [activeTab, setActiveTab] = useState('items');
   const [search, setSearch] = useState('');
@@ -202,8 +211,55 @@ function ItemsPanel() {
     }
   };
 
-  const records = activeTab === 'items' ? filteredItems : activeTab === 'rices' ? rices : brands;
-  const label = activeTab === 'items' ? 'item' : activeTab === 'rices' ? 'rice type' : 'brand';
+  const handleRateSave = async (riceId) => {
+    const entries = Object.entries(rateChanges).filter(([id]) => riceId === undefined || id === String(riceId));
+    if (!entries.length) return;
+    if (entries.some(([, rate]) => !String(rate).trim() || !Number.isFinite(Number(rate)) || Number(rate) < 0)) {
+      setSnackbar({ open: true, message: 'Enter a valid non-negative rate for each changed rice type.', severity: 'error' });
+      return;
+    }
+    const updates = entries.map(([riceId, rate]) => ({ RiceId: Number(riceId), Rate: Number(rate) }));
+
+    const changedRates = updates.filter((update) => {
+      const rice = rices.find((record) => record.RiceId === update.RiceId);
+      return rice && Number(rice.Rate) !== update.Rate;
+    });
+    if (!changedRates.length) {
+      setRateChanges((previous) => {
+        const remaining = { ...previous };
+        entries.forEach(([id]) => delete remaining[id]);
+        return remaining;
+      });
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const response = await fetch(`${apiBase}/api/rices/rates`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ rates: changedRates }),
+      });
+      await readResponse(response, 'Unable to update rice rates.');
+      setRices((previous) => previous.map((rice) => {
+        const update = changedRates.find((rate) => rate.RiceId === rice.RiceId);
+        return update ? { ...rice, Rate: update.Rate } : rice;
+      }));
+      setRateChanges((previous) => {
+        const remaining = { ...previous };
+        entries.forEach(([id]) => delete remaining[id]);
+        return remaining;
+      });
+      setSnackbar({ open: true, message: `${changedRates.length} rice rate${changedRates.length === 1 ? '' : 's'} updated.`, severity: 'success' });
+    } catch (error) {
+      setSnackbar({ open: true, message: error.message || 'Unable to update rice rates.', severity: 'error' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const records = activeTab === 'items' ? filteredItems : activeTab === 'rices' || activeTab === 'rates' ? rices : brands;
+  const label = activeTab === 'items' ? 'item' : activeTab === 'rices' ? 'rice type' : activeTab === 'rates' ? 'rate' : 'brand';
   const recordId = (record) => record.ItemId ?? record.RiceId ?? record.BrandId;
   const recordName = (record) => activeTab === 'items'
     ? `${record.Name || 'Rice'} ${record.Brand || 'Brand'}`
@@ -222,9 +278,15 @@ function ItemsPanel() {
                 Manage rice types and brands, then combine them to define order items.
               </Typography>
             </Box>
-            <Button variant="contained" startIcon={<AddCircleOutlineRoundedIcon />} onClick={openCreateDialog}>
-              Add {label}
-            </Button>
+            {activeTab === 'rates' ? (
+              <Button variant="contained" onClick={handleRateSave} disabled={saving || !Object.keys(rateChanges).length}>
+                {saving ? 'Updating…' : 'Update all rates'}
+              </Button>
+            ) : (
+              <Button variant="contained" startIcon={<AddCircleOutlineRoundedIcon />} onClick={openCreateDialog}>
+                Add {label}
+              </Button>
+            )}
           </Stack>
         </CardContent>
       </Card>
@@ -247,7 +309,7 @@ function ItemsPanel() {
               <TextField label="Search items" value={search} onChange={(event) => setSearch(event.target.value)} sx={{ minWidth: { md: 320 } }} />
             ) : <Box />}
             <Chip
-              label={`${records.length} ${activeTab === 'items' ? 'items' : activeTab === 'rices' ? 'rice types' : 'brands'}`}
+              label={`${records.length} ${activeTab === 'items' ? 'items' : activeTab === 'rices' ? 'rice types' : activeTab === 'rates' ? 'rates' : 'brands'}`}
               color="primary"
               variant="outlined"
             />
@@ -255,6 +317,55 @@ function ItemsPanel() {
 
           {loading ? (
             <Alert severity="info">Loading catalog…</Alert>
+          ) : activeTab === 'rates' ? (
+            rices.length === 0 ? (
+              <Alert severity="info">No rice types found.</Alert>
+            ) : (
+              <TableContainer component={Paper} variant="outlined" sx={{ maxWidth: 600 }}>
+                <Table size="small" aria-label="Rice rates" sx={{ minWidth: 420 }}>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Rice Type</TableCell>
+                      <TableCell>Rate</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {rices.map((rice) => (
+                      <TableRow key={rice.RiceId}>
+                        <TableCell>{rice.RiceType}</TableCell>
+                        <TableCell>
+                          <Stack direction="row" spacing={1} alignItems="center">
+                            <TextField
+                              type="number"
+                              size="small"
+                              value={rateChanges[rice.RiceId] ?? String(rice.Rate ?? 0)}
+                              onChange={(event) => setRateChanges((previous) => ({
+                                ...previous,
+                                [rice.RiceId]: event.target.value,
+                              }))}
+                              inputProps={{
+                                min: 0,
+                                step: 0.01,
+                                'aria-label': `Rate for ${rice.RiceType}`,
+                              }}
+                              sx={{ width: 120 }}
+                              disabled={saving}
+                            />
+                            <Button
+                              size="small"
+                              onClick={() => handleRateSave(rice.RiceId)}
+                              disabled={saving || rateChanges[rice.RiceId] === undefined}
+                            >
+                              Update
+                            </Button>
+                          </Stack>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )
           ) : records.length === 0 ? (
             <Alert severity="info">No {activeTab === 'items' ? 'items' : activeTab === 'rices' ? 'rice types' : 'brands'} found.</Alert>
           ) : (

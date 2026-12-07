@@ -769,6 +769,55 @@ app.post("/api/rices", authenticateToken, (req, res) => {
   });
 });
 
+app.put("/api/rices/rates", authenticateToken, (req, res) => {
+  if (!req.body || !Array.isArray(req.body.rates) || req.body.rates.length === 0) {
+    return res.status(400).json({ error: "At least one rice rate is required" });
+  }
+
+  const rates = req.body.rates.map((rate) => ({
+    RiceId: Number(rate && rate.RiceId),
+    Rate: Number(rate && rate.Rate)
+  }));
+  const riceIds = rates.map((rate) => rate.RiceId);
+  if (rates.some((rate) => !Number.isInteger(rate.RiceId) || rate.RiceId < 1 || !Number.isFinite(rate.Rate) || rate.Rate < 0)) {
+    return res.status(400).json({ error: "Each rice type must have a valid ID and non-negative rate" });
+  }
+  if (new Set(riceIds).size !== riceIds.length) {
+    return res.status(400).json({ error: "Duplicate rice types are not allowed" });
+  }
+
+  const cases = rates.map(() => "WHEN ? THEN ?").join(" ");
+  const placeholders = rates.map(() => "?").join(", ");
+  const sql = `UPDATE Rice SET Rate = CASE RiceId ${cases} ELSE Rate END WHERE RiceId IN (${placeholders})`;
+  const params = [
+    ...rates.flatMap((rate) => [rate.RiceId, rate.Rate]),
+    ...riceIds
+  ];
+
+  const rollback = (status, message) => {
+    db.run("ROLLBACK", (rollbackError) => {
+      if (rollbackError) console.error("Unable to roll back rice rate update:", rollbackError.message);
+      res.status(status).json({ error: message });
+    });
+  };
+
+  db.serialize(() => {
+    db.run("BEGIN IMMEDIATE", (beginError) => {
+      if (beginError) return res.status(500).json({ error: "Unable to begin rice rate update" });
+
+      db.run(sql, params, function (updateError) {
+        if (updateError) return rollback(500, "Unable to update rice rates");
+        if (this.changes !== rates.length) return rollback(404, "One or more rice types were not found");
+
+        db.run("COMMIT", (commitError) => {
+          if (commitError) return rollback(500, "Unable to save rice rates");
+          res.json({ updated: rates.length });
+        });
+      });
+    });
+  });
+});
+
 app.put("/api/rices/:id", authenticateToken, (req, res) => {
   const riceType = String(req.body.RiceType || "").trim();
   const odr = Number(req.body.Odr);
