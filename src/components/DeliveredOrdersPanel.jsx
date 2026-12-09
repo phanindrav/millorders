@@ -85,11 +85,13 @@ function DeliveredOrdersPanel() {
   }, [selectedDate]);
 
   const filteredOrders = useMemo(() => {
-    const search = searchText.trim().toLocaleLowerCase();
-    if (!search) return orders;
+    const searchTerms = searchText.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    if (searchTerms.length === 0) return orders;
 
-    return orders.filter((row) => [row.AgentName, row.ShopName, row.VehicleNumber]
-      .some((value) => String(value || '').toLocaleLowerCase().includes(search)));
+    return orders.filter((row) => {
+      const searchableText = `${row.VehicleNumber || ''} ${row.ShopName || ''} ${row.AgentName || ''}`.toLocaleLowerCase();
+      return searchTerms.every((term) => searchableText.includes(term));
+    });
   }, [orders, searchText]);
 
   const groupedOrders = useMemo(() => {
@@ -274,7 +276,8 @@ function DeliveredOrdersPanel() {
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'stretch', sm: 'center' }} sx={{ width: { xs: '100%', md: 'auto' } }}>
               <TextField
                 size="small"
-                label="Search agent or shop"
+                label="Search vehicle, shop, or agent"
+                placeholder="Search by vehicle, shop, or agent"
                 value={searchText}
                 onChange={(event) => setSearchText(event.target.value)}
                 sx={{ minWidth: { xs: '100%', sm: 240 } }}

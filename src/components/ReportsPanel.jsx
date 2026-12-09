@@ -79,6 +79,7 @@ function ReportsPanel() {
   const [riceDetailRows, setRiceDetailRows] = useState([]);
   const [dailyReport, setDailyReport] = useState([]);
   const [dailyApiTotals, setDailyApiTotals] = useState(null);
+  const [dailySearchText, setDailySearchText] = useState('');
   const [checkReport, setCheckReport] = useState([]);
   const [loading, setLoading] = useState(false);
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
@@ -649,8 +650,18 @@ function ReportsPanel() {
     );
   }, [riceBrandSummaryRows]);
 
+  const dailyFilteredReport = useMemo(() => {
+    const searchTerms = dailySearchText.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    if (searchTerms.length === 0) return dailyReport;
+
+    return dailyReport.filter((row) => {
+      const searchableText = `${row.VehicleNumber || ''} ${row.ShopName || ''} ${row.AgentName || ''}`.toLocaleLowerCase();
+      return searchTerms.every((term) => searchableText.includes(term));
+    });
+  }, [dailyReport, dailySearchText]);
+
   const dailyTotals = useMemo(() => {
-    const rowTotals = dailyReport.reduce(
+    const rowTotals = dailyFilteredReport.reduce(
       (totals, row) => ({
         bags: totals.bags + Number(row.Bags || 0),
         kgs: totals.kgs + Number(row.Kgs || 0),
@@ -662,15 +673,19 @@ function ReportsPanel() {
 
     return {
       ...rowTotals,
-      quintals: Number(dailyApiTotals?.grandTotal?.Quintals ?? rowTotals.quintals),
-      amount: Number(dailyApiTotals?.grandTotal?.Amount ?? rowTotals.amount),
+      quintals: dailySearchText.trim()
+        ? rowTotals.quintals
+        : Number(dailyApiTotals?.grandTotal?.Quintals ?? rowTotals.quintals),
+      amount: dailySearchText.trim()
+        ? rowTotals.amount
+        : Number(dailyApiTotals?.grandTotal?.Amount ?? rowTotals.amount),
     };
-  }, [dailyApiTotals, dailyReport]);
+  }, [dailyApiTotals, dailyFilteredReport, dailySearchText]);
 
   const groupedDailyRows = useMemo(() => {
     const deliveryMap = new Map();
 
-    dailyReport.forEach((row) => {
+    dailyFilteredReport.forEach((row) => {
       const deliveryKey = String(row.DeliveryId ?? row.VehicleNumber ?? 'unknown');
       if (!deliveryMap.has(deliveryKey)) {
         deliveryMap.set(deliveryKey, {
@@ -743,7 +758,7 @@ function ReportsPanel() {
     });
 
     return flattened;
-  }, [dailyReport]);
+  }, [dailyFilteredReport]);
 
   const dailyTypeTotals = useMemo(() => {
     if (Array.isArray(dailyApiTotals?.types)) {
@@ -1391,24 +1406,39 @@ function ReportsPanel() {
             ) : null}
 
             {view === 'daily' ? (
-              <Stack direction="row" spacing={0.5} alignItems="center">
-                <Tooltip title="Previous day">
-                  <IconButton onClick={() => changeSelectedDate(-1)} aria-label="Previous day">
-                    <ChevronLeftRoundedIcon />
-                  </IconButton>
-                </Tooltip>
+              <Stack
+                direction={{ xs: 'column', sm: 'row' }}
+                spacing={1}
+                alignItems={{ xs: 'stretch', sm: 'center' }}
+                sx={{ width: { xs: '100%', md: 'auto' } }}
+              >
+                <Stack direction="row" spacing={0.5} alignItems="center">
+                  <Tooltip title="Previous day">
+                    <IconButton onClick={() => changeSelectedDate(-1)} aria-label="Previous day">
+                      <ChevronLeftRoundedIcon />
+                    </IconButton>
+                  </Tooltip>
+                  <TextField
+                    label="Delivery date"
+                    type="date"
+                    value={selectedDate}
+                    onChange={(event) => setSelectedDate(event.target.value)}
+                    InputLabelProps={{ shrink: true }}
+                  />
+                  <Tooltip title="Next day">
+                    <IconButton onClick={() => changeSelectedDate(1)} aria-label="Next day">
+                      <ChevronRightRoundedIcon />
+                    </IconButton>
+                  </Tooltip>
+                </Stack>
                 <TextField
-                  label="Delivery date"
-                  type="date"
-                  value={selectedDate}
-                  onChange={(event) => setSelectedDate(event.target.value)}
-                  InputLabelProps={{ shrink: true }}
+                  size="small"
+                  label="Search vehicle, shop, or agent"
+                  placeholder="Search by vehicle, shop, or agent"
+                  value={dailySearchText}
+                  onChange={(event) => setDailySearchText(event.target.value)}
+                  sx={{ minWidth: { xs: '100%', sm: 260 } }}
                 />
-                <Tooltip title="Next day">
-                  <IconButton onClick={() => changeSelectedDate(1)} aria-label="Next day">
-                    <ChevronRightRoundedIcon />
-                  </IconButton>
-                </Tooltip>
               </Stack>
             ) : view === 'check' ? (
               <Button variant="outlined" onClick={loadCheckReport}>Refresh</Button>
@@ -1915,10 +1945,12 @@ function ReportsPanel() {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {dailyReport.length === 0 ? (
+                  {dailyFilteredReport.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={8} align="center" sx={{ py: 3, color: 'text.secondary' }}>
-                        No delivery rows found for that date.
+                        {dailyReport.length === 0
+                          ? 'No delivery rows found for that date.'
+                          : 'No delivery rows match the search.'}
                       </TableCell>
                     </TableRow>
                   ) : (
