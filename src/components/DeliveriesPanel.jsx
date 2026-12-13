@@ -175,7 +175,9 @@ function DeliveriesPanel() {
   };
 
   const handleDelete = async (delivery) => {
-    if (!window.confirm(`Delete delivery for vehicle ${delivery.VehicleNumber}?`)) return;
+    if (!window.confirm(
+      `Remove delivery for vehicle ${delivery.VehicleNumber}? Any assigned items will be returned to undelivered orders.`
+    )) return;
     setError('');
     setNotice('');
     try {
@@ -205,12 +207,14 @@ function DeliveriesPanel() {
         const rice = item.ItemName || '—';
         const brand = item.Brand || '—';
         const kgs = Number(item.Kgs) || 0;
-        const key = `${rice}::${brand}::${kgs}`;
+        const note = brand.toLocaleLowerCase() === 'other' ? (item.Notes || '').trim() : '';
+        const key = `${rice}::${brand}::${kgs}::${note}`;
 
         if (!totalsByBrand.has(key)) {
           totalsByBrand.set(key, {
             rice,
             brand,
+            note,
             kgs,
             bags: 0,
             totalKgs: 0,
@@ -228,6 +232,7 @@ function DeliveriesPanel() {
     const rows = Array.from(totalsByBrand.values()).sort((first, second) =>
       first.rice.localeCompare(second.rice) ||
       first.brand.localeCompare(second.brand) ||
+      first.note.localeCompare(second.note) ||
       first.kgs - second.kgs
     );
 
@@ -269,15 +274,18 @@ function DeliveriesPanel() {
 
       const riceGroup = riceGroups.get(row.rice);
       riceGroup.quintals += row.quintals;
-      if (!riceGroup.brands.has(row.brand)) riceGroup.brands.set(row.brand, []);
-      riceGroup.brands.get(row.brand).push(row);
+      const brandLabel = row.note ? `${row.brand} (${row.note})` : row.brand;
+      if (!riceGroup.brands.has(brandLabel)) riceGroup.brands.set(brandLabel, []);
+      riceGroup.brands.get(brandLabel).push(row);
     });
 
     const itemLines = Array.from(riceGroups.entries()).flatMap(([rice, riceGroup]) => [
       `*${rice} : ${formatNumber(riceGroup.quintals)} Qtls*`,
       ...Array.from(riceGroup.brands.entries()).flatMap(([brand, rows]) => [
         `  *${brand}:*`,
-        ...rows.map((row) => `     ${formatNumber(row.kgs)} kgs : ${row.bags}`),
+        ...rows.map((row) =>
+          `     ${formatNumber(row.kgs)} kgs : ${row.bags}${row.note ? ` — ${row.note}` : ''}`
+        ),
       ]),
       '',
     ]);
@@ -405,8 +413,11 @@ function DeliveriesPanel() {
                       </TableCell>
                       <TableCell>
                         {delivery.Items?.length ? delivery.Items.map((item) => (
-                          <Box key={`${delivery.Id}-${item.ItemId}-${item.Kgs}`}>
-                            {item.ItemName || '—'} • {item.Brand || '—'} ({formatNumber(item.Kgs)} kg):
+                          <Box key={`${delivery.Id}-${item.ItemId}-${item.Kgs}-${item.Notes || ''}`}>
+                            {item.ItemName || '—'} • {item.Brand || '—'}
+                            {item.Brand?.toLocaleLowerCase() === 'other' && item.Notes
+                              ? ` (${item.Notes})`
+                              : ''} ({formatNumber(item.Kgs)} kg):
                             {' '}{item.Bags} bags, {formatNumber(item.TotalKgs)} kg, {formatNumber(item.Quintals)} Qtls
                           </Box>
                         )) : '—'}
@@ -421,16 +432,14 @@ function DeliveriesPanel() {
                         >
                           Edit
                         </Button>
-                        {!delivery.HasAssignedItems ? (
-                          <Button
-                            size="small"
-                            color="error"
-                            startIcon={<DeleteOutlineRoundedIcon />}
-                            onClick={() => handleDelete(delivery)}
-                          >
-                            Delete
-                          </Button>
-                        ) : null}
+                        <Button
+                          size="small"
+                          color="error"
+                          startIcon={<DeleteOutlineRoundedIcon />}
+                          onClick={() => handleDelete(delivery)}
+                        >
+                          Delete
+                        </Button>
                       </TableCell>
                     </TableRow>
                   )) : (
@@ -478,13 +487,13 @@ function DeliveriesPanel() {
                   </TableHead>
                   <TableBody>
                     {brandTotals.length ? brandTotals.map((row) => (
-                      <TableRow key={`${row.rice}-${row.brand}-${row.kgs}`} hover>
+                      <TableRow key={`${row.rice}-${row.brand}-${row.kgs}-${row.note}`} hover>
                         {row.showRice ? (
                           <TableCell rowSpan={row.riceRowSpan} sx={{ verticalAlign: 'top', fontWeight: 700 }}>
                             {row.rice}
                           </TableCell>
                         ) : null}
-                        <TableCell>{row.brand}</TableCell>
+                        <TableCell>{row.note ? `${row.brand} (${row.note})` : row.brand}</TableCell>
                         <TableCell align="right">{formatNumber(row.kgs)}</TableCell>
                         <TableCell align="right">{row.bags}</TableCell>
                         <TableCell align="right">{formatNumber(row.quintals)}</TableCell>

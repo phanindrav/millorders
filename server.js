@@ -1075,6 +1075,7 @@ app.get("/api/deliveries", authenticateToken, (req, res) => {
       if (err) return res.status(500).json({ error: err.message });
       db.all(
         `SELECT oi.DeliveryId, oi.ItemId, r.RiceType AS ItemName, b.BrandName AS Brand,
+                CASE WHEN LOWER(COALESCE(b.BrandName, '')) = 'other' THEN COALESCE(oi.Notes, '') ELSE '' END AS Notes,
                 oi.Kgs, SUM(oi.Bags) AS Bags,
                 ROUND(SUM(oi.Bags * oi.Kgs), 2) AS TotalKgs,
                 ROUND(SUM(oi.Bags * oi.Kgs) / 100.0, 2) AS Quintals
@@ -1084,8 +1085,9 @@ app.get("/api/deliveries", authenticateToken, (req, res) => {
          LEFT JOIN Rice r ON r.RiceId = i.RiceId
          LEFT JOIN Brand b ON b.BrandId = i.BrandId
          WHERE d.DeliveryDate = ?
-         GROUP BY oi.DeliveryId, oi.ItemId, oi.Kgs
-         ORDER BY oi.DeliveryId, r.RiceType, b.BrandName, oi.Kgs`,
+         GROUP BY oi.DeliveryId, oi.ItemId, oi.Kgs,
+                  CASE WHEN LOWER(COALESCE(b.BrandName, '')) = 'other' THEN COALESCE(oi.Notes, '') ELSE '' END
+         ORDER BY oi.DeliveryId, r.RiceType, b.BrandName, oi.Kgs, Notes`,
         [date],
         (summaryError, summaryRows) => {
           if (summaryError) return res.status(500).json({ error: summaryError.message });
@@ -1109,6 +1111,7 @@ app.get("/api/deliveries", authenticateToken, (req, res) => {
               ItemId: summary.ItemId,
               ItemName: summary.ItemName,
               Brand: summary.Brand,
+              Notes: summary.Notes,
               Kgs: summary.Kgs,
               Bags: summary.Bags,
               TotalKgs: summary.TotalKgs,
