@@ -12,6 +12,7 @@ import {
   DialogContent,
   DialogTitle,
   FormControl,
+  Checkbox,
   IconButton,
   InputLabel,
   MenuItem,
@@ -64,6 +65,7 @@ function formatNumber(value) {
 function DeliveriesPanel() {
   const [selectedDate, setSelectedDate] = useState(getTodayString());
   const [deliveries, setDeliveries] = useState([]);
+  const [selectedDeliveryIds, setSelectedDeliveryIds] = useState([]);
   const [refreshKey, setRefreshKey] = useState(0);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -100,7 +102,16 @@ function DeliveriesPanel() {
           { headers: getAuthHeaders() }
         );
         const data = await readResponse(response, 'Unable to load deliveries.');
-        if (!cancelled) setDeliveries(Array.isArray(data) ? data : []);
+        if (!cancelled) {
+          const loadedDeliveries = Array.isArray(data) ? data : [];
+          setDeliveries(loadedDeliveries);
+          setSelectedDeliveryIds((currentIds) => {
+            const availableIds = currentIds.filter((id) =>
+              loadedDeliveries.some((delivery) => String(delivery.Id) === String(id))
+            );
+            return availableIds.length ? availableIds : loadedDeliveries[0] ? [loadedDeliveries[0].Id] : [];
+          });
+        }
       } catch (loadError) {
         if (!cancelled) {
           setDeliveries([]);
@@ -174,6 +185,9 @@ function DeliveriesPanel() {
       });
       await readResponse(response, 'Unable to delete delivery.');
       setDeliveries((current) => current.filter((row) => row.Id !== delivery.Id));
+      setSelectedDeliveryIds((currentIds) =>
+        currentIds.filter((id) => String(id) !== String(delivery.Id))
+      );
       setNotice('Delivery deleted.');
     } catch (deleteError) {
       setError(deleteError.message || 'Unable to delete delivery.');
@@ -182,9 +196,12 @@ function DeliveriesPanel() {
 
   const brandTotals = useMemo(() => {
     const totalsByBrand = new Map();
+    const selectedDeliveries = deliveries.filter((delivery) =>
+      selectedDeliveryIds.some((id) => String(id) === String(delivery.Id))
+    );
 
-    deliveries.forEach((delivery) => {
-      (delivery.Items || []).forEach((item) => {
+    selectedDeliveries.forEach((selectedDelivery) => {
+      (selectedDelivery.Items || []).forEach((item) => {
         const rice = item.ItemName || '—';
         const brand = item.Brand || '—';
         const kgs = Number(item.Kgs) || 0;
@@ -229,7 +246,7 @@ function DeliveriesPanel() {
         riceRowSpan: showRice ? riceRowSpans.get(row.rice) : undefined,
       };
     });
-  }, [deliveries]);
+  }, [deliveries, selectedDeliveryIds]);
 
   const brandGrandTotals = useMemo(
     () => brandTotals.reduce((totals, row) => ({
@@ -239,6 +256,40 @@ function DeliveriesPanel() {
     }), { bags: 0, totalKgs: 0, quintals: 0 }),
     [brandTotals]
   );
+
+  const handleShareBrandTotalsWhatsApp = () => {
+    const selectedVehicles = deliveries
+      .filter((delivery) => selectedDeliveryIds.some((id) => String(id) === String(delivery.Id)))
+      .map((delivery) => delivery.VehicleNumber);
+    const riceGroups = new Map();
+    brandTotals.forEach((row) => {
+      if (!riceGroups.has(row.rice)) {
+        riceGroups.set(row.rice, { quintals: 0, brands: new Map() });
+      }
+
+      const riceGroup = riceGroups.get(row.rice);
+      riceGroup.quintals += row.quintals;
+      if (!riceGroup.brands.has(row.brand)) riceGroup.brands.set(row.brand, []);
+      riceGroup.brands.get(row.brand).push(row);
+    });
+
+    const itemLines = Array.from(riceGroups.entries()).flatMap(([rice, riceGroup]) => [
+      `*${rice} : ${formatNumber(riceGroup.quintals)} Qtls*`,
+      ...Array.from(riceGroup.brands.entries()).flatMap(([brand, rows]) => [
+        `  *${brand}:*`,
+        ...rows.map((row) => `     ${formatNumber(row.kgs)} kgs : ${row.bags}`),
+      ]),
+      '',
+    ]);
+    const message = [
+      `*Date:* ${selectedDate}`,
+      `*Vehicles:* ${selectedVehicles.join(', ') || 'None selected'}`,
+      '',
+      ...(itemLines.length ? itemLines : ['No rice brand totals available.'])
+    ].join('\n');
+
+    window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
+  };
 
   return (
     <Box>
@@ -319,6 +370,7 @@ function DeliveriesPanel() {
               <Table>
                 <TableHead>
                   <TableRow>
+                    <TableCell padding="checkbox" aria-label="Select vehicle" />
                     <TableCell>Vehicle number</TableCell>
                     <TableCell>Bags / quintals by kg</TableCell>
                     <TableCell>Rice / brand item totals</TableCell>
@@ -330,6 +382,19 @@ function DeliveriesPanel() {
                 <TableBody>
                   {deliveries.length ? deliveries.map((delivery) => (
                     <TableRow key={delivery.Id} hover>
+                      <TableCell padding="checkbox">
+                        <Checkbox
+                          checked={selectedDeliveryIds.some((id) => String(id) === String(delivery.Id))}
+                          onChange={(event) => {
+                            setSelectedDeliveryIds((currentIds) => (
+                              event.target.checked
+                                ? [...currentIds, delivery.Id]
+                                : currentIds.filter((id) => String(id) !== String(delivery.Id))
+                            ));
+                          }}
+                          inputProps={{ 'aria-label': `Select vehicle ${delivery.VehicleNumber}` }}
+                        />
+                      </TableCell>
                       <TableCell>{delivery.VehicleNumber}</TableCell>
                       <TableCell>
                         {delivery.BagsByKgs?.length ? delivery.BagsByKgs.map((summary) => (
@@ -370,7 +435,7 @@ function DeliveriesPanel() {
                     </TableRow>
                   )) : (
                     <TableRow>
-                      <TableCell colSpan={6} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                      <TableCell colSpan={7} align="center" sx={{ py: 4, color: 'text.secondary' }}>
                         No vehicles found for this date.
                       </TableCell>
                     </TableRow>
@@ -385,55 +450,73 @@ function DeliveriesPanel() {
 
       <Card variant="outlined" sx={{ mt: 3 }}>
         <CardContent>
-          <Typography variant="h6" sx={{ mb: 2 }}>
-            Rice brand totals for {selectedDate || 'selected date'}
+          <Typography variant="h6">
+            Rice brand totals
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Vehicles: {deliveries
+              .filter((delivery) => selectedDeliveryIds.some((id) => String(id) === String(delivery.Id)))
+              .map((delivery) => delivery.VehicleNumber)
+              .join(', ') || 'None selected'}
           </Typography>
           {loading ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
               <CircularProgress size={28} />
             </Box>
           ) : (
-            <TableContainer>
-              <Table>
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Rice</TableCell>
-                    <TableCell>Brand</TableCell>
-                    <TableCell align="right">Kgs per bag</TableCell>
-                    <TableCell align="right">Bags</TableCell>
-                    <TableCell align="right">Quintals</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {brandTotals.length ? brandTotals.map((row) => (
-                    <TableRow key={`${row.rice}-${row.brand}-${row.kgs}`} hover>
-                      {row.showRice ? (
-                        <TableCell rowSpan={row.riceRowSpan} sx={{ verticalAlign: 'top', fontWeight: 700 }}>
-                          {row.rice}
-                        </TableCell>
-                      ) : null}
-                      <TableCell>{row.brand}</TableCell>
-                      <TableCell align="right">{formatNumber(row.kgs)}</TableCell>
-                      <TableCell align="right">{row.bags}</TableCell>
-                      <TableCell align="right">{formatNumber(row.quintals)}</TableCell>
-                    </TableRow>
-                  )) : (
+            <>
+              <TableContainer>
+                <Table>
+                  <TableHead>
                     <TableRow>
-                      <TableCell colSpan={5} align="center" sx={{ py: 4, color: 'text.secondary' }}>
-                        No rice brand totals found for this date.
-                      </TableCell>
+                      <TableCell>Rice</TableCell>
+                      <TableCell>Brand</TableCell>
+                      <TableCell align="right">Kgs per bag</TableCell>
+                      <TableCell align="right">Bags</TableCell>
+                      <TableCell align="right">Quintals</TableCell>
                     </TableRow>
-                  )}
-                  {brandTotals.length ? (
-                    <TableRow sx={{ backgroundColor: 'rgba(0, 0, 0, 0.03)' }}>
-                      <TableCell colSpan={3} sx={{ fontWeight: 700 }}>Grand total</TableCell>
-                      <TableCell align="right" sx={{ fontWeight: 700 }}>{brandGrandTotals.bags}</TableCell>
-                      <TableCell align="right" sx={{ fontWeight: 700 }}>{formatNumber(brandGrandTotals.quintals)}</TableCell>
-                    </TableRow>
-                  ) : null}
-                </TableBody>
-              </Table>
-            </TableContainer>
+                  </TableHead>
+                  <TableBody>
+                    {brandTotals.length ? brandTotals.map((row) => (
+                      <TableRow key={`${row.rice}-${row.brand}-${row.kgs}`} hover>
+                        {row.showRice ? (
+                          <TableCell rowSpan={row.riceRowSpan} sx={{ verticalAlign: 'top', fontWeight: 700 }}>
+                            {row.rice}
+                          </TableCell>
+                        ) : null}
+                        <TableCell>{row.brand}</TableCell>
+                        <TableCell align="right">{formatNumber(row.kgs)}</TableCell>
+                        <TableCell align="right">{row.bags}</TableCell>
+                        <TableCell align="right">{formatNumber(row.quintals)}</TableCell>
+                      </TableRow>
+                    )) : (
+                      <TableRow>
+                        <TableCell colSpan={5} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                          No rice brand totals found for this date.
+                        </TableCell>
+                      </TableRow>
+                    )}
+                    {brandTotals.length ? (
+                      <TableRow sx={{ backgroundColor: 'rgba(0, 0, 0, 0.03)' }}>
+                        <TableCell colSpan={3} sx={{ fontWeight: 700 }}>Grand total</TableCell>
+                        <TableCell align="right" sx={{ fontWeight: 700 }}>{brandGrandTotals.bags}</TableCell>
+                        <TableCell align="right" sx={{ fontWeight: 700 }}>{formatNumber(brandGrandTotals.quintals)}</TableCell>
+                      </TableRow>
+                    ) : null}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+              <Stack direction="row" justifyContent="flex-end" sx={{ mt: 2 }}>
+                <Button
+                  variant="contained"
+                  color="success"
+                  onClick={handleShareBrandTotalsWhatsApp}
+                  disabled={!brandTotals.length}
+                >
+                  Send WhatsApp
+                </Button>
+              </Stack>
+            </>
           )}
         </CardContent>
       </Card>
