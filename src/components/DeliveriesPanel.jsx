@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import apiBase from '../apiBase';
 import {
   Alert,
@@ -180,6 +180,66 @@ function DeliveriesPanel() {
     }
   };
 
+  const brandTotals = useMemo(() => {
+    const totalsByBrand = new Map();
+
+    deliveries.forEach((delivery) => {
+      (delivery.Items || []).forEach((item) => {
+        const rice = item.ItemName || '—';
+        const brand = item.Brand || '—';
+        const kgs = Number(item.Kgs) || 0;
+        const key = `${rice}::${brand}::${kgs}`;
+
+        if (!totalsByBrand.has(key)) {
+          totalsByBrand.set(key, {
+            rice,
+            brand,
+            kgs,
+            bags: 0,
+            totalKgs: 0,
+            quintals: 0,
+          });
+        }
+
+        const summary = totalsByBrand.get(key);
+        summary.bags += Number(item.Bags) || 0;
+        summary.totalKgs += Number(item.TotalKgs) || 0;
+        summary.quintals += Number(item.Quintals) || 0;
+      });
+    });
+
+    const rows = Array.from(totalsByBrand.values()).sort((first, second) =>
+      first.rice.localeCompare(second.rice) ||
+      first.brand.localeCompare(second.brand) ||
+      first.kgs - second.kgs
+    );
+
+    const riceRowSpans = new Map();
+    rows.forEach((row) => {
+      riceRowSpans.set(row.rice, (riceRowSpans.get(row.rice) || 0) + 1);
+    });
+
+    let previousRice = null;
+    return rows.map((row) => {
+      const showRice = row.rice !== previousRice;
+      previousRice = row.rice;
+      return {
+        ...row,
+        showRice,
+        riceRowSpan: showRice ? riceRowSpans.get(row.rice) : undefined,
+      };
+    });
+  }, [deliveries]);
+
+  const brandGrandTotals = useMemo(
+    () => brandTotals.reduce((totals, row) => ({
+      bags: totals.bags + row.bags,
+      totalKgs: totals.totalKgs + row.totalKgs,
+      quintals: totals.quintals + row.quintals,
+    }), { bags: 0, totalKgs: 0, quintals: 0 }),
+    [brandTotals]
+  );
+
   return (
     <Box>
       <Card variant="outlined" sx={{ mb: 3 }}>
@@ -246,14 +306,15 @@ function DeliveriesPanel() {
 
       <Card variant="outlined">
         <CardContent>
-          <Typography variant="h6" sx={{ mb: 2 }}>
-            Vehicles for {selectedDate || 'selected date'}
-          </Typography>
           {loading ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
               <CircularProgress size={28} />
             </Box>
           ) : (
+            <>
+              <Typography variant="h6" sx={{ mb: 2 }}>
+                Vehicles for {selectedDate || 'selected date'}
+              </Typography>
             <TableContainer>
               <Table>
                 <TableHead>
@@ -314,6 +375,62 @@ function DeliveriesPanel() {
                       </TableCell>
                     </TableRow>
                   )}
+                </TableBody>
+              </Table>
+            </TableContainer>
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card variant="outlined" sx={{ mt: 3 }}>
+        <CardContent>
+          <Typography variant="h6" sx={{ mb: 2 }}>
+            Rice brand totals for {selectedDate || 'selected date'}
+          </Typography>
+          {loading ? (
+            <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+              <CircularProgress size={28} />
+            </Box>
+          ) : (
+            <TableContainer>
+              <Table>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Rice</TableCell>
+                    <TableCell>Brand</TableCell>
+                    <TableCell align="right">Kgs per bag</TableCell>
+                    <TableCell align="right">Bags</TableCell>
+                    <TableCell align="right">Quintals</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {brandTotals.length ? brandTotals.map((row) => (
+                    <TableRow key={`${row.rice}-${row.brand}-${row.kgs}`} hover>
+                      {row.showRice ? (
+                        <TableCell rowSpan={row.riceRowSpan} sx={{ verticalAlign: 'top', fontWeight: 700 }}>
+                          {row.rice}
+                        </TableCell>
+                      ) : null}
+                      <TableCell>{row.brand}</TableCell>
+                      <TableCell align="right">{formatNumber(row.kgs)}</TableCell>
+                      <TableCell align="right">{row.bags}</TableCell>
+                      <TableCell align="right">{formatNumber(row.quintals)}</TableCell>
+                    </TableRow>
+                  )) : (
+                    <TableRow>
+                      <TableCell colSpan={5} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                        No rice brand totals found for this date.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  {brandTotals.length ? (
+                    <TableRow sx={{ backgroundColor: 'rgba(0, 0, 0, 0.03)' }}>
+                      <TableCell colSpan={3} sx={{ fontWeight: 700 }}>Grand total</TableCell>
+                      <TableCell align="right" sx={{ fontWeight: 700 }}>{brandGrandTotals.bags}</TableCell>
+                      <TableCell align="right" sx={{ fontWeight: 700 }}>{formatNumber(brandGrandTotals.quintals)}</TableCell>
+                    </TableRow>
+                  ) : null}
                 </TableBody>
               </Table>
             </TableContainer>
