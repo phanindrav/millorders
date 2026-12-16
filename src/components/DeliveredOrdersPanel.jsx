@@ -21,6 +21,7 @@ import {
 } from '@mui/material';
 import ChevronLeftRoundedIcon from '@mui/icons-material/ChevronLeftRounded';
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
+import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 
 function getTodayString() {
   return new Date().toISOString().split('T')[0];
@@ -44,6 +45,7 @@ function DeliveredOrdersPanel() {
   const [orders, setOrders] = useState([]);
   const [searchText, setSearchText] = useState('');
   const [loading, setLoading] = useState(false);
+  const [deletingItemId, setDeletingItemId] = useState(null);
   const [error, setError] = useState('');
 
   const getAuthHeaders = () => {
@@ -53,6 +55,38 @@ function DeliveredOrdersPanel() {
 
   const changeSelectedDate = (days) => {
     setSelectedDate((currentDate) => shiftDate(currentDate, days));
+  };
+
+  const handleDeleteItem = async (item) => {
+    if (!window.confirm(
+      `Remove ${item.ItemName || 'this item'} from the delivery? It will remain on order #${item.OrderId}.`
+    )) {
+      return;
+    }
+
+    setDeletingItemId(item.OrderItemId);
+    setError('');
+    try {
+      const response = await fetch(
+        `${apiBase}/api/orders/${item.OrderId}/items/delivery/unassign`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+          body: JSON.stringify({ OrderItemIds: [item.OrderItemId] }),
+        }
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data?.error || 'Unable to remove item from delivery.');
+      }
+      setOrders((currentOrders) =>
+        currentOrders.filter((row) => String(row.OrderItemId) !== String(item.OrderItemId))
+      );
+    } catch (deleteError) {
+      setError(deleteError.message || 'Unable to remove item from delivery.');
+    } finally {
+      setDeletingItemId(null);
+    }
   };
 
   useEffect(() => {
@@ -306,17 +340,18 @@ function DeliveredOrdersPanel() {
                     <TableCell align="right">Qtls</TableCell>
                     <TableCell align="right">Rate</TableCell>
                     <TableCell align="right">Amount</TableCell>
+                    <TableCell align="right">Remove from delivery</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {filteredOrders.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={8} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                      <TableCell colSpan={9} align="center" sx={{ py: 4, color: 'text.secondary' }}>
                         {orders.length === 0 ? 'No delivered orders found for this date.' : 'No orders match the search.'}
                       </TableCell>
                     </TableRow>
                   ) : groupedOrders.map((row, index) => (
-                    <TableRow key={`${row.OrderId}-${row.ItemName}-${row.Brand}-${index}`} hover>
+                    <TableRow key={row.OrderItemId || `${row.OrderId}-${row.ItemName}-${row.Brand}-${index}`} hover>
                       {row.showVehicle ? (
                         <TableCell rowSpan={row.vehicleRowSpan} sx={{ verticalAlign: 'top', fontWeight: 600 }}>
                           <Box>{row.vehicleNumber}</Box>
@@ -349,6 +384,21 @@ function DeliveredOrdersPanel() {
                       <TableCell align="right">{formatNumber(row.Quintals)}</TableCell>
                       <TableCell align="right">{formatNumber(row.Rate)}</TableCell>
                       <TableCell align="right">{formatNumber(row.Amount)}</TableCell>
+                      <TableCell align="right">
+                        <Tooltip title="Remove from delivery">
+                          <span>
+                            <IconButton
+                              size="small"
+                              color="error"
+                              aria-label={`Remove ${row.ItemName || 'item'} from delivery`}
+                              onClick={() => handleDeleteItem(row)}
+                              disabled={deletingItemId !== null}
+                            >
+                              <DeleteOutlineRoundedIcon fontSize="small" />
+                            </IconButton>
+                          </span>
+                        </Tooltip>
+                      </TableCell>
                     </TableRow>
                   ))}
                   {filteredOrders.length > 0 ? (
@@ -359,6 +409,7 @@ function DeliveredOrdersPanel() {
                       <TableCell align="right" sx={{ fontWeight: 700 }}>{formatNumber(totals.quintals)}</TableCell>
                       <TableCell />
                       <TableCell align="right" sx={{ fontWeight: 700 }}>{formatNumber(totals.amount)}</TableCell>
+                      <TableCell />
                     </TableRow>
                   ) : null}
                 </TableBody>

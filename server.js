@@ -241,6 +241,7 @@ app.get('/api/reports/daily-report/:date', authenticateToken, (req, res) => {
       t.Name AS TypeName, 
       b.BrandId AS BrandId, 
       b.BrandName AS Brand, 
+      oi.OrderItemId,
       oi.Bags, 
       oi.Kgs, 
       ROUND(oi.Bags * oi.Kgs / 100.0, 2) AS Quintals, 
