@@ -93,6 +93,12 @@ CREATE TABLE IF NOT EXISTS Brand (
     BrandName TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS Bags (
+    BagId INTEGER PRIMARY KEY AUTOINCREMENT,
+    BagName TEXT NOT NULL,
+    BagPath TEXT
+);
+
 -- Insert into Rice Values (1, 'HMT');
 -- Insert into Rice Values (2, 'RNR');
 -- Insert into Rice Values (3,  'BPT');

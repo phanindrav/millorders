@@ -1,15 +1,20 @@
 const express = require("express");
 const cors = require("cors");
 const crypto = require("crypto");
+const fs = require("fs");
 const db = require("./database");
 const path = require("path");
 
 const app = express();
 const PORT = 3000;
 const JWT_SECRET = process.env.JWT_SECRET || "rice-mill-secret";
+const BAG_IMAGES_DIRECTORY = path.join(__dirname, "public", "bags");
+
+fs.mkdirSync(BAG_IMAGES_DIRECTORY, { recursive: true });
 
 app.use(cors());
 app.use(express.json());
+app.use("/bags", express.static(BAG_IMAGES_DIRECTORY));
 app.use(express.static(path.join(__dirname, "dist")));
 
 function base64UrlEncode(value) {
@@ -961,6 +966,84 @@ app.patch("/api/items/:id/active", authenticateToken, (req, res) => {
       res.json({ ItemId: Number(req.params.id), IsActive: isActive });
     }
   );
+});
+
+const listBagImageFiles = (callback) => {
+  fs.readdir(BAG_IMAGES_DIRECTORY, { withFileTypes: true }, (err, entries) => {
+    if (err) return callback(err);
+    const imageFiles = entries
+      .filter((entry) => entry.isFile() && /\.(jpe?g|png|gif|webp)$/i.test(entry.name))
+      .map((entry) => entry.name)
+      .sort((first, second) => first.localeCompare(second));
+    callback(null, imageFiles);
+  });
+};
+
+const resolveBagImagePath = (value, callback) => {
+  const imagePath = String(value || "").replace(/\\/g, "/");
+  const imageName = imagePath.startsWith("bags/") ? imagePath.slice("bags/".length) : imagePath;
+  if (!imageName || path.basename(imageName) !== imageName) {
+    return callback(null, null);
+  }
+
+  listBagImageFiles((err, imageFiles) => {
+    if (err) return callback(err);
+    callback(null, imageFiles.includes(imageName) ? `bags/${imageName}` : null);
+  });
+};
+
+/* ---------- API: BAGS CATALOG ---------- */
+app.get("/api/bags", authenticateToken, (req, res) => {
+  db.all("SELECT BagId, BagName, BagPath FROM Bags ORDER BY BagId", [], (err, rows) => {
+    if (err) return res.status(500).json({ error: err.message });
+    res.json(rows);
+  });
+});
+
+app.get("/api/bags/images", authenticateToken, (req, res) => {
+  listBagImageFiles((err, imageFiles) => {
+    if (err) return res.status(500).json({ error: err.message });
+    res.json(imageFiles);
+  });
+});
+
+app.post("/api/bags", authenticateToken, (req, res) => {
+  const bagName = String(req.body.BagName || "").trim();
+  if (!bagName) return res.status(400).json({ error: "Bag name is required" });
+
+  resolveBagImagePath(req.body.BagPath, (imageError, bagPath) => {
+    if (imageError) return res.status(500).json({ error: imageError.message });
+    if (!bagPath) return res.status(400).json({ error: "Select an image from the bags folder" });
+
+    db.run("INSERT INTO Bags (BagName, BagPath) VALUES (?, ?)", [bagName, bagPath], function (err) {
+      if (err) return res.status(500).json({ error: err.message });
+      res.status(201).json({ BagId: this.lastID, BagName: bagName, BagPath: bagPath });
+    });
+  });
+});
+
+app.put("/api/bags/:id", authenticateToken, (req, res) => {
+  const bagName = String(req.body.BagName || "").trim();
+  if (!bagName) return res.status(400).json({ error: "Bag name is required" });
+
+  resolveBagImagePath(req.body.BagPath, (imageError, bagPath) => {
+    if (imageError) return res.status(500).json({ error: imageError.message });
+    if (!bagPath) return res.status(400).json({ error: "Select an image from the bags folder" });
+
+    db.run("UPDATE Bags SET BagName = ?, BagPath = ? WHERE BagId = ?", [bagName, bagPath, req.params.id], function (err) {
+      if (err) return res.status(500).json({ error: err.message });
+      if (!this.changes) return res.status(404).json({ error: "Bag not found" });
+      res.json({ BagId: Number(req.params.id), BagName: bagName, BagPath: bagPath });
+    });
+  });
+});
+
+app.delete("/api/bags/:id", authenticateToken, (req, res) => {
+  db.run("DELETE FROM Bags WHERE BagId = ?", [req.params.id], function (err) {
+    if (err) return res.status(500).json({ error: err.message });
+    if (!this.changes) return res.status(404).json({ error: "Bag not found" });
+    res.json({ deleted: this.changes });
+  });
 });
 
 /* ---------- API: SHOPS (JOIN with Agent) ---------- */

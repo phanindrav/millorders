@@ -24,6 +24,7 @@ const navigationItems = [
   { label: 'Agents', icon: GroupRoundedIcon, key: 'agents' },
   { label: 'Shops', icon: StorefrontRoundedIcon, key: 'shops' },
   { label: 'Items', icon: Inventory2RoundedIcon, key: 'items' },
+  { label: 'Bags', icon: Inventory2RoundedIcon, key: 'bags' },
   { label: 'Orders', icon: ReceiptLongRoundedIcon, key: 'orders' },
   { label: 'Delivered', icon: LocalShippingRoundedIcon, key: 'delivered' },
   { label: 'Deliveries', icon: LocalShippingRoundedIcon, key: 'deliveries' },

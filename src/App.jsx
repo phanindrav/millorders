@@ -37,6 +37,7 @@ import DeliveriesPanel from './components/DeliveriesPanel';
 import ShopsPanel from './components/ShopsPanel';
 import AgentsPanel from './components/AgentsPanel';
 import ItemsPanel from './components/ItemsPanel';
+import BagsPanel from './components/BagsPanel';
 import ReportsPanel from './components/ReportsPanel';
 import LoginPage from './components/LoginPage';
 
@@ -314,6 +315,9 @@ function App() {
             </Button>
             <Button variant={activeView === 'items' ? 'contained' : 'outlined'} color="primary" onClick={() => setActiveView('items')}>
               Items
+            </Button>
+            <Button variant={activeView === 'bags' ? 'contained' : 'outlined'} color="primary" onClick={() => setActiveView('bags')}>
+              Bags
             </Button>
             <Button variant={activeView === 'reports' ? 'contained' : 'outlined'} color="primary" onClick={() => setActiveView('reports')}>
               Reports
@@ -931,6 +935,8 @@ function App() {
           <AgentsPanel />
         ) : activeView === 'items' ? (
           <ItemsPanel />
+        ) : activeView === 'bags' ? (
+          <BagsPanel />
         ) : activeView === 'reports' ? (
           <ReportsPanel />
         ) : (
